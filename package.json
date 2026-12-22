@@ -1,0 +1,37 @@
+{
+  "name": "tomato-backend",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "worker": "node src/worker.js",
+    "dev": "nodemon src/server.js",
+    "migrate": "node migrations/run.js",
+    "test": "vitest run",
+    "simulate": "node scripts/simulate.js"
+  },
+  "keywords": [],
+  "license": "ISC",
+  "description": "Tomato food delivery dispatch backend",
+  "dependencies": {
+    "@asteasolutions/zod-to-openapi": "^8.1.0",
+    "bcrypt": "^5.1.1",
+    "bullmq": "^5.34.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "ioredis": "^5.4.2",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.13.1",
+    "pino": "^9.6.0",
+    "rate-limit-redis": "^4.2.0",
+    "swagger-ui-express": "^5.0.1",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9",
+    "supertest": "^7.0.0",
+    "vitest": "^2.1.8"
+  }
+}
