@@ -1,0 +1,90 @@
+import { Router } from 'express';
+import crypto from 'node:crypto';
+import bcrypt from 'bcrypt';
+import { z } from 'zod';
+import { env } from '../../config/env.js';
+import { withTx } from '../../config/db.js';
+import { AppError } from '../../middleware/errors.js';
+import { validate } from '../../middleware/validate.js';
+import { signToken } from '../../middleware/auth.js';
+
+const router = Router();
+
+const evalActorsSchema = z.object({
+  riders: z.number().int().min(0).max(500).default(0),
+  restaurants: z.number().int().min(0).max(200).default(0),
+  customers: z.number().int().min(0).max(500).default(0),
+  near: z.object({
+    lat: z.number().min(-90).max(90),
+    lng: z.number().min(-180).max(180),
+  }),
+  rider_capacity: z.number().int().min(1).max(20).default(2),
+});
+
+router.post('/actors', validate(evalActorsSchema), async (req, res, next) => {
+  try {
+    if (!env.enableEval) {
+      throw new AppError(403, 'EVAL_DISABLED', 'Eval endpoint is disabled');
+    }
+
+    const { riders: nRiders, restaurants: nRestaurants, customers: nCustomers, near, rider_capacity } = req.body;
+    const passwordHash = await bcrypt.hash('eval-pass-123', 4);
+    const batchId = crypto.randomBytes(4).toString('hex');
+
+    const result = await withTx(async (client) => {
+      const riders = [];
+      for (let i = 0; i < nRiders; i++) {
+        const email = `eval-rider-${batchId}-${i}@tomato.test`;
+        const { rows } = await client.query(
+          `INSERT INTO users (role, name, email, password_hash)
+           VALUES ('rider', $1, $2, $3) RETURNING id, role, email`,
+          [`Eval Rider ${i + 1}`, email, passwordHash]
+        );
+        const user = rows[0];
+        await client.query(
+          'INSERT INTO riders (user_id, capacity) VALUES ($1, $2)',
+          [user.id, rider_capacity]
+        );
+        riders.push({ id: user.id, token: signToken(user), capacity: rider_capacity });
+      }
+
+      const restaurants = [];
+      for (let i = 0; i < nRestaurants; i++) {
+        const email = `eval-rest-${batchId}-${i}@tomato.test`;
+        const { rows } = await client.query(
+          `INSERT INTO users (role, name, email, password_hash)
+           VALUES ('restaurant', $1, $2, $3) RETURNING id, role, email`,
+          [`Eval Restaurant ${i + 1}`, email, passwordHash]
+        );
+        const user = rows[0];
+        const lat = near.lat + (Math.random() - 0.5) * 0.01;
+        const lng = near.lng + (Math.random() - 0.5) * 0.01;
+        await client.query(
+          'INSERT INTO restaurants (user_id, lat, lng) VALUES ($1, $2, $3)',
+          [user.id, lat, lng]
+        );
+        restaurants.push({ id: user.id, token: signToken(user) });
+      }
+
+      const customers = [];
+      for (let i = 0; i < nCustomers; i++) {
+        const email = `eval-cust-${batchId}-${i}@tomato.test`;
+        const { rows } = await client.query(
+          `INSERT INTO users (role, name, email, password_hash)
+           VALUES ('customer', $1, $2, $3) RETURNING id, role, email`,
+          [`Eval Customer ${i + 1}`, email, passwordHash]
+        );
+        const user = rows[0];
+        customers.push({ id: user.id, token: signToken(user) });
+      }
+
+      return { riders, restaurants, customers };
+    });
+
+    res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;

@@ -1,9 +1,14 @@
 import express from 'express';
 import { pool } from './config/db.js';
 import { redis } from './config/redis.js';
+import { errorHandler, notFoundHandler } from './middleware/errors.js';
+import authRoutes from './modules/auth/auth.routes.js';
+import evalRoutes from './modules/eval/eval.routes.js';
 
 export function createApp() {
   const app = express();
+
+  app.use(express.json());
 
   app.get('/health', async (_req, res) => {
     try {
@@ -20,6 +25,12 @@ export function createApp() {
       });
     }
   });
+
+  app.use('/api/auth', authRoutes);
+  app.use('/api/eval', evalRoutes);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
 
   return app;
 }
