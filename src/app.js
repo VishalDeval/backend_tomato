@@ -21,7 +21,12 @@ export function createApp(options = {}) {
   const app = express();
 
   app.set('trust proxy', env.trustProxy);
-  app.use(helmet({ contentSecurityPolicy: false }));
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    })
+  );
 
   const corsOrigins =
     env.corsOrigin === '*'

@@ -42,8 +42,9 @@ function haversineKm(lat1, lng1, lat2, lng2) {
 function ensureMap() {
   if (state.map || typeof L === 'undefined') return state.map;
   state.map = L.map('tracking-map', { zoomControl: true }).setView([28.985, 77.705], 13);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; OpenStreetMap contributors',
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap &copy; CARTO',
+    subdomains: 'abcd',
     maxZoom: 19,
   }).addTo(state.map);
   return state.map;
@@ -166,12 +167,13 @@ function updateRiderPin(lat, lng) {
 
 function fitMapBounds() {
   if (!state.map) return;
+  state.map.invalidateSize();
   const pts = [];
   if (state.riderMarker) pts.push(state.riderMarker.getLatLng());
   if (state.restMarker) pts.push(state.restMarker.getLatLng());
   if (state.dropMarker) pts.push(state.dropMarker.getLatLng());
   if (pts.length >= 2) {
-    state.map.fitBounds(L.latLngBounds(pts).pad(0.35), { maxZoom: 16 });
+    state.map.fitBounds(L.latLngBounds(pts), { padding: [45, 45], maxZoom: 15 });
   } else if (pts.length === 1) {
     state.map.setView(pts[0], 14);
   }
