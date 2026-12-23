@@ -86,8 +86,18 @@ describe('Phase 6: SSE tracking and ETA', () => {
       .send({ status: 'READY' });
 
     const disp = await dispatchOrder(orderId);
+    let offerId = disp.offered;
+    if (!offerId) {
+      const { rows } = await pool.query(
+        `SELECT id FROM offers WHERE order_id = $1 AND status = 'PENDING' LIMIT 1`,
+        [orderId]
+      );
+      offerId = rows[0]?.id;
+    }
+    expect(offerId).toBeTruthy();
+
     await request(app)
-      .post(`/api/riders/${riders[0].id}/offers/${disp.offered}/accept`)
+      .post(`/api/riders/${riders[0].id}/offers/${offerId}/accept`)
       .set('Authorization', `Bearer ${riders[0].token}`);
     await request(app)
       .post(`/api/orders/${orderId}/status`)
