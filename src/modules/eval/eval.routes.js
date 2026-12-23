@@ -7,6 +7,8 @@ import { withTx } from '../../config/db.js';
 import { AppError } from '../../middleware/errors.js';
 import { validate } from '../../middleware/validate.js';
 import { signToken } from '../../middleware/auth.js';
+import { pool } from '../../config/db.js';
+import { processPaymentWebhook } from '../payments/payments.service.js';
 
 const router = Router();
 
@@ -82,6 +84,31 @@ router.post('/actors', validate(evalActorsSchema), async (req, res, next) => {
     });
 
     res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+const evalPaySchema = z.object({
+  order_id: z.string().uuid(),
+});
+
+router.post('/pay', validate(evalPaySchema), async (req, res, next) => {
+  try {
+    if (!env.enableEval) {
+      throw new AppError(403, 'EVAL_DISABLED', 'Eval endpoint is disabled');
+    }
+    const { rows } = await pool.query('SELECT id, total FROM orders WHERE id = $1', [req.body.order_id]);
+    if (rows.length === 0) {
+      throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
+    }
+    const order = rows[0];
+    const result = await processPaymentWebhook({
+      id: `evt_demo_${order.id}_${Date.now()}`,
+      type: 'payment.succeeded',
+      data: { order_id: order.id, amount: order.total },
+    });
+    res.status(200).json(result);
   } catch (err) {
     next(err);
   }

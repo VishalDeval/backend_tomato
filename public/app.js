@@ -275,6 +275,21 @@ function connectSse(orderId) {
   });
 }
 
+document.getElementById('btn-pay-order').addEventListener('click', async () => {
+  const orderId = document.getElementById('track-order-id').value.trim();
+  if (!orderId) return toast('Enter an Order ID first', 'err');
+  try {
+    const res = await api('/api/eval/pay', {
+      method: 'POST',
+      body: { order_id: orderId },
+    });
+    document.getElementById('track-payment').textContent = res.payment_status || 'PAID';
+    toast('Order paid! Restaurant can now accept it.');
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+});
+
 document.getElementById('btn-track-start').addEventListener('click', () => {
   connectSse(document.getElementById('track-order-id').value.trim());
 });
