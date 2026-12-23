@@ -3,7 +3,7 @@ services:
     name: tomato-api
     runtime: node
     plan: starter
-    buildCommand: npm ci --omit=dev --legacy-peer-deps
+    buildCommand: npm ci --omit=dev
     startCommand: npm run migrate && npm start
     healthCheckPath: /ready
     envVars:
@@ -36,7 +36,7 @@ services:
     name: tomato-worker
     runtime: node
     plan: starter
-    buildCommand: npm ci --omit=dev --legacy-peer-deps
+    buildCommand: npm ci --omit=dev
     startCommand: npm run worker
     envVars:
       - key: NODE_ENV
