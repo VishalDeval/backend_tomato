@@ -142,8 +142,14 @@ export async function dispatchOrder(orderId) {
         return { stop: true };
       }
 
+      await client.query(
+        `UPDATE offers SET status = 'EXPIRED'
+         WHERE order_id = $1 AND status = 'PENDING' AND expires_at <= now()`,
+        [orderId]
+      );
+
       const { rows: existingPending } = await client.query(
-        `SELECT id FROM offers WHERE order_id = $1 AND status = 'PENDING' AND expires_at > now()`,
+        `SELECT id FROM offers WHERE order_id = $1 AND status = 'PENDING'`,
         [orderId]
       );
       if (existingPending.length > 0) {
