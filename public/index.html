@@ -164,12 +164,22 @@
 
       <!-- RESTAURANT VIEW -->
       <section id="view-restaurant" class="view">
+        <div class="card" style="margin-bottom:20px;">
+          <div class="card-header">
+            <h2>Incoming Orders Queue <span id="rest-orders-count" class="tag">0</span></h2>
+            <button id="btn-refresh-rest-orders" class="btn btn-secondary btn-sm">Refresh Queue</button>
+          </div>
+          <p class="muted">All orders placed for this restaurant (one-click Accept, Mark Ready, or Cancel).</p>
+          <div id="rest-orders-list" class="orders-list">
+            <div class="muted">Sign in as a Restaurant and click Refresh Queue.</div>
+          </div>
+        </div>
+
         <div class="card max-w-lg">
           <div class="card-header">
-            <h2>Kitchen Order Controls</h2>
+            <h2>Manual Order Control</h2>
             <span class="tag">Restaurant Role</span>
           </div>
-          <p class="muted">Accept paid orders and mark them READY to enqueue async rider dispatch.</p>
           <div class="form">
             <label>
               Order ID

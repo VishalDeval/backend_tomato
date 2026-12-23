@@ -4,7 +4,7 @@ import { requireAuth } from '../../middleware/auth.js';
 import { requireRole } from '../../middleware/roles.js';
 import { validate } from '../../middleware/validate.js';
 import { AppError } from '../../middleware/errors.js';
-import { createOrder, getOrderById, transitionOrderStatus } from './orders.service.js';
+import { createOrder, getOrderById, listOrdersForUser, transitionOrderStatus } from './orders.service.js';
 import { trackOrderSseHandler } from '../tracking/tracking.routes.js';
 
 const router = Router();
@@ -67,6 +67,15 @@ router.post(
     }
   }
 );
+
+router.get('/', requireAuth, async (req, res, next) => {
+  try {
+    const orders = await listOrdersForUser(req.user, { limit: req.query.limit });
+    res.status(200).json({ orders });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get('/:id/track', trackOrderSseHandler);
 

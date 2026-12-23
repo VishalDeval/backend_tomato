@@ -273,6 +273,18 @@ input:focus, select:focus { border-color: var(--primary); }
   border-radius: 8px; padding: 10px 12px;
 }
 
+.orders-list { display: flex; flex-direction: column; gap: 10px; }
+.order-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  flex-wrap: wrap;
+  background: var(--bg); border: 1px solid var(--border);
+  border-radius: 10px; padding: 12px 14px;
+}
+.order-row-meta { display: flex; flex-direction: column; gap: 3px; min-width: 220px; }
+.order-row-items { font-size: 13px; font-weight: 600; color: var(--text); }
+.order-row-sub { font-size: 12px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.order-row-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
 .delays-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px;
 }

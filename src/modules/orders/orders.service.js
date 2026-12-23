@@ -90,6 +90,33 @@ export async function getOrderById(orderId, user) {
   return formatOrder(order);
 }
 
+export async function listOrdersForUser(user, { limit = 50 } = {}) {
+  const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 100);
+  let rows;
+  if (user.role === 'admin') {
+    ({ rows } = await pool.query(
+      'SELECT * FROM orders ORDER BY created_at DESC LIMIT $1',
+      [safeLimit]
+    ));
+  } else if (user.role === 'restaurant') {
+    ({ rows } = await pool.query(
+      'SELECT * FROM orders WHERE restaurant_id = $1 ORDER BY created_at DESC LIMIT $2',
+      [user.id, safeLimit]
+    ));
+  } else if (user.role === 'rider') {
+    ({ rows } = await pool.query(
+      'SELECT * FROM orders WHERE rider_id = $1 ORDER BY created_at DESC LIMIT $2',
+      [user.id, safeLimit]
+    ));
+  } else {
+    ({ rows } = await pool.query(
+      'SELECT * FROM orders WHERE customer_id = $1 ORDER BY created_at DESC LIMIT $2',
+      [user.id, safeLimit]
+    ));
+  }
+  return rows.map(formatOrder);
+}
+
 export async function transitionOrderStatus({ orderId, toStatus, actor }) {
   const result = await withTx(async (client) => {
     // Lock order first

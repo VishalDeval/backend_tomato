@@ -191,6 +191,7 @@ document.querySelectorAll('.nav-item').forEach((btn) => {
     const [title, sub] = VIEW_META[view];
     document.getElementById('view-title').textContent = title;
     document.getElementById('view-subtitle').textContent = sub;
+    if (view === 'restaurant') refreshRestaurantOrders();
   });
 });
 
@@ -416,7 +417,64 @@ document.getElementById('btn-track-stop').addEventListener('click', () => {
   }
 });
 
-// Restaurant Controls
+// Restaurant Queue & Controls
+async function refreshRestaurantOrders() {
+  const list = document.getElementById('rest-orders-list');
+  const countTag = document.getElementById('rest-orders-count');
+  if (!state.user || (state.user.role !== 'restaurant' && state.user.role !== 'admin')) {
+    list.innerHTML = '<div class="muted">Sign in as a Restaurant (or Admin) to view incoming orders.</div>';
+    countTag.textContent = '0';
+    return;
+  }
+  try {
+    const data = await api('/api/orders?limit=50');
+    const orders = data.orders || [];
+    countTag.textContent = String(orders.length);
+    if (!orders.length) {
+      list.innerHTML = '<div class="muted">No orders yet for this restaurant.</div>';
+      return;
+    }
+    list.innerHTML = '';
+    for (const o of orders) {
+      const itemsText = (o.items || []).map((i) => `${i.qty}× ${i.name}`).join(', ');
+      const row = document.createElement('div');
+      row.className = 'order-row';
+      const meta = document.createElement('div');
+      meta.className = 'order-row-meta';
+      meta.innerHTML = `<div class="order-row-items">${itemsText || 'Order'} — ₹${(o.total / 100).toFixed(2)}</div><div class="order-row-sub">${o.id.slice(0, 8)} • ${o.status} • ${o.payment_status}</div>`;
+
+      const actions = document.createElement('div');
+      actions.className = 'order-row-actions';
+      const makeBtn = (label, status, cls) => {
+        const b = document.createElement('button');
+        b.className = `btn ${cls} btn-sm`;
+        b.textContent = label;
+        b.onclick = async () => {
+          try {
+            await api(`/api/orders/${o.id}/status`, { method: 'POST', body: { status } });
+            toast(`Order ${o.id.slice(0, 8)} → ${status}`);
+            refreshRestaurantOrders();
+          } catch (err) {
+            toast(err.message, 'err');
+          }
+        };
+        return b;
+      };
+      if (o.status === 'PLACED') actions.appendChild(makeBtn('Accept', 'ACCEPTED', 'btn-primary'));
+      if (o.status === 'ACCEPTED') actions.appendChild(makeBtn('Mark Ready', 'READY', 'btn-success'));
+      if (o.status === 'PLACED' || o.status === 'ACCEPTED') {
+        actions.appendChild(makeBtn('Cancel', 'CANCELLED', 'btn-danger'));
+      }
+      row.append(meta, actions);
+      list.appendChild(row);
+    }
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+}
+
+document.getElementById('btn-refresh-rest-orders').addEventListener('click', refreshRestaurantOrders);
+
 document.querySelectorAll('[data-rest-status]').forEach((btn) => {
   btn.addEventListener('click', async () => {
     const orderId = document.getElementById('rest-order-id').value.trim();
@@ -427,6 +485,7 @@ document.querySelectorAll('[data-rest-status]').forEach((btn) => {
       });
       document.getElementById('rest-output').textContent = JSON.stringify(res, null, 2);
       toast(`Order moved to ${res.status}`);
+      refreshRestaurantOrders();
     } catch (err) {
       document.getElementById('rest-output').textContent = err.message;
       toast(err.message, 'err');
