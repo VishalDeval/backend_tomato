@@ -9,6 +9,7 @@ import evalRoutes from './modules/eval/eval.routes.js';
 import ordersRoutes from './modules/orders/orders.routes.js';
 import paymentsRoutes from './modules/payments/payments.routes.js';
 import ridersRoutes from './modules/riders/riders.routes.js';
+import { supportRouter, opsRouter } from './modules/support/support.routes.js';
 
 export function createApp(options = {}) {
   const app = express();
@@ -49,6 +50,8 @@ export function createApp(options = {}) {
   app.use('/api/orders', ordersLimiter, ordersRoutes);
   app.use('/api/riders/:id/location', locationLimiter);
   app.use('/api/riders', defaultLimiter, ridersRoutes);
+  app.use('/api/support', defaultLimiter, supportRouter);
+  app.use('/api/ops', defaultLimiter, opsRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
