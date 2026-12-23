@@ -98,6 +98,10 @@ export async function publishOrderStateAndEta(orderId) {
     status: snap.order.status,
     rider_id: snap.order.rider_id,
     payment_status: snap.order.payment_status,
+    restaurant_lat: snap.order.rest_lat,
+    restaurant_lng: snap.order.rest_lng,
+    drop_lat: snap.order.drop_lat,
+    drop_lng: snap.order.drop_lng,
   });
 
   await publishOrderEvent(orderId, 'eta', {

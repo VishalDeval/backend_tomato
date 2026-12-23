@@ -7,7 +7,7 @@ import { dispatchWaitingOrders } from '../dispatch/dispatch.service.js';
 import { publishOrderStateAndEta } from '../tracking/tracking.service.js';
 
 export function formatOrder(row) {
-  return {
+  const base = {
     id: row.id,
     customer_id: row.customer_id,
     restaurant_id: row.restaurant_id,
@@ -21,6 +21,11 @@ export function formatOrder(row) {
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
+  if (row.rest_lat != null && row.rest_lng != null) {
+    base.restaurant_lat = row.rest_lat;
+    base.restaurant_lng = row.rest_lng;
+  }
+  return base;
 }
 
 function hashOrderRequest({ restaurantId, items, drop }) {
@@ -81,7 +86,13 @@ export async function createOrder({ customerId, restaurantId, items, drop, idemp
 }
 
 export async function getOrderById(orderId, user) {
-  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [orderId]);
+  const { rows } = await pool.query(
+    `SELECT o.*, r.lat AS rest_lat, r.lng AS rest_lng
+     FROM orders o
+     JOIN restaurants r ON r.user_id = o.restaurant_id
+     WHERE o.id = $1`,
+    [orderId]
+  );
   if (rows.length === 0) {
     throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
   }

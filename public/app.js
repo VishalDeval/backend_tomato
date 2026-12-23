@@ -16,11 +16,16 @@ const state = {
   sse: null,
   map: null,
   riderMarker: null,
+  restMarker: null,
   dropMarker: null,
+  restDropLine: null,
   routeLine: null,
   trailLine: null,
   trailCoords: [],
+  restLatLng: null,
   dropLatLng: null,
+  riderLatLng: null,
+  orderStatus: null,
 };
 
 function haversineKm(lat1, lng1, lat2, lng2) {
@@ -37,30 +42,108 @@ function haversineKm(lat1, lng1, lat2, lng2) {
 function ensureMap() {
   if (state.map || typeof L === 'undefined') return state.map;
   state.map = L.map('tracking-map', { zoomControl: true }).setView([28.985, 77.705], 13);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors',
     maxZoom: 19,
   }).addTo(state.map);
   return state.map;
+}
+
+function updateRestAndDropLines() {
+  const map = ensureMap();
+  if (!map) return;
+
+  if (state.restLatLng && state.dropLatLng) {
+    const pts = [state.restLatLng, state.dropLatLng];
+    if (!state.restDropLine) {
+      state.restDropLine = L.polyline(pts, {
+        color: '#f59e0b',
+        weight: 2,
+        dashArray: '5 5',
+        opacity: 0.8,
+      }).addTo(map);
+    } else {
+      state.restDropLine.setLatLngs(pts);
+    }
+    const km = haversineKm(
+      state.restLatLng[0],
+      state.restLatLng[1],
+      state.dropLatLng[0],
+      state.dropLatLng[1]
+    );
+    document.getElementById('hud-rest-drop').textContent = `Rest ↔ Drop: ${km.toFixed(2)} km`;
+  }
+
+  if (state.riderLatLng) {
+    const isPickedUp = state.orderStatus === 'PICKED_UP' || state.orderStatus === 'DELIVERED';
+    const target = isPickedUp ? state.dropLatLng : state.restLatLng || state.dropLatLng;
+    const targetLabel = isPickedUp || !state.restLatLng ? 'Drop' : 'Rest';
+    if (target) {
+      const pts = [state.riderLatLng, target];
+      if (!state.routeLine) {
+        state.routeLine = L.polyline(pts, {
+          color: '#ff4d4f',
+          weight: 2.5,
+          dashArray: '6 6',
+          opacity: 0.9,
+        }).addTo(map);
+      } else {
+        state.routeLine.setLatLngs(pts);
+      }
+      const km = haversineKm(state.riderLatLng[0], state.riderLatLng[1], target[0], target[1]);
+      document.getElementById('hud-distance').textContent = `Rider → ${targetLabel}: ${km.toFixed(2)} km`;
+    }
+  }
+}
+
+function updateRestaurantPin(lat, lng) {
+  const map = ensureMap();
+  if (!map || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  state.restLatLng = [lat, lng];
+  const icon = L.divIcon({
+    className: '',
+    html: '<div class="map-pin rest">🍴</div>',
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+  });
+  if (!state.restMarker) {
+    state.restMarker = L.marker([lat, lng], { icon }).addTo(map).bindTooltip('Restaurant');
+  } else {
+    state.restMarker.setLatLng([lat, lng]);
+  }
+  updateRestAndDropLines();
+  fitMapBounds();
 }
 
 function updateDropPin(lat, lng) {
   const map = ensureMap();
   if (!map || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
   state.dropLatLng = [lat, lng];
-  const icon = L.divIcon({ className: '', html: '<div class="map-pin drop">📍</div>', iconSize: [30, 30], iconAnchor: [15, 15] });
+  const icon = L.divIcon({
+    className: '',
+    html: '<div class="map-pin drop">📍</div>',
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+  });
   if (!state.dropMarker) {
-    state.dropMarker = L.marker([lat, lng], { icon }).addTo(map).bindTooltip('Drop-off');
+    state.dropMarker = L.marker([lat, lng], { icon }).addTo(map).bindTooltip('Customer Drop');
   } else {
     state.dropMarker.setLatLng([lat, lng]);
   }
+  updateRestAndDropLines();
   fitMapBounds();
 }
 
 function updateRiderPin(lat, lng) {
   const map = ensureMap();
   if (!map || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
-  const icon = L.divIcon({ className: '', html: '<div class="map-pin">🛵</div>', iconSize: [30, 30], iconAnchor: [15, 15] });
+  state.riderLatLng = [lat, lng];
+  const icon = L.divIcon({
+    className: '',
+    html: '<div class="map-pin">🛵</div>',
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+  });
   if (!state.riderMarker) {
     state.riderMarker = L.marker([lat, lng], { icon }).addTo(map).bindTooltip('Rider');
   } else {
@@ -68,22 +151,16 @@ function updateRiderPin(lat, lng) {
   }
   state.trailCoords.push([lat, lng]);
   if (!state.trailLine) {
-    state.trailLine = L.polyline(state.trailCoords, { color: '#22c55e', weight: 3, opacity: 0.75 }).addTo(map);
+    state.trailLine = L.polyline(state.trailCoords, {
+      color: '#22c55e',
+      weight: 3,
+      opacity: 0.75,
+    }).addTo(map);
   } else {
     state.trailLine.setLatLngs(state.trailCoords);
   }
   document.getElementById('hud-rider-coords').textContent = `Rider: ${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-
-  if (state.dropLatLng) {
-    const pts = [[lat, lng], state.dropLatLng];
-    if (!state.routeLine) {
-      state.routeLine = L.polyline(pts, { color: '#ff4d4f', weight: 2, dashArray: '6 6', opacity: 0.85 }).addTo(map);
-    } else {
-      state.routeLine.setLatLngs(pts);
-    }
-    const km = haversineKm(lat, lng, state.dropLatLng[0], state.dropLatLng[1]);
-    document.getElementById('hud-distance').textContent = `Distance: ${km.toFixed(2)} km`;
-  }
+  updateRestAndDropLines();
   fitMapBounds();
 }
 
@@ -91,8 +168,9 @@ function fitMapBounds() {
   if (!state.map) return;
   const pts = [];
   if (state.riderMarker) pts.push(state.riderMarker.getLatLng());
+  if (state.restMarker) pts.push(state.restMarker.getLatLng());
   if (state.dropMarker) pts.push(state.dropMarker.getLatLng());
-  if (pts.length === 2) {
+  if (pts.length >= 2) {
     state.map.fitBounds(L.latLngBounds(pts).pad(0.35), { maxZoom: 16 });
   } else if (pts.length === 1) {
     state.map.setView(pts[0], 14);
@@ -101,20 +179,19 @@ function fitMapBounds() {
 
 function resetMapTrail() {
   state.trailCoords = [];
-  if (state.trailLine && state.map) {
-    state.map.removeLayer(state.trailLine);
-    state.trailLine = null;
+  state.riderLatLng = null;
+  state.restLatLng = null;
+  state.dropLatLng = null;
+  state.orderStatus = null;
+  for (const key of ['trailLine', 'routeLine', 'restDropLine', 'riderMarker', 'restMarker', 'dropMarker']) {
+    if (state[key] && state.map) {
+      state.map.removeLayer(state[key]);
+      state[key] = null;
+    }
   }
-  if (state.routeLine && state.map) {
-    state.map.removeLayer(state.routeLine);
-    state.routeLine = null;
-  }
-  if (state.riderMarker && state.map) {
-    state.map.removeLayer(state.riderMarker);
-    state.riderMarker = null;
-  }
+  document.getElementById('hud-rest-drop').textContent = 'Rest ↔ Drop: —';
   document.getElementById('hud-rider-coords').textContent = 'Rider: waiting for ping…';
-  document.getElementById('hud-distance').textContent = 'Distance: —';
+  document.getElementById('hud-distance').textContent = 'Rider → Target: —';
 }
 
 function toast(msg, type = 'ok') {
@@ -192,6 +269,7 @@ document.querySelectorAll('.nav-item').forEach((btn) => {
     document.getElementById('view-title').textContent = title;
     document.getElementById('view-subtitle').textContent = sub;
     if (view === 'restaurant') refreshRestaurantOrders();
+    if (view === 'customer') setTimeout(() => state.map?.invalidateSize(), 60);
   });
 });
 
@@ -354,6 +432,10 @@ function connectSse(orderId) {
   ensureMap();
   api(`/api/orders/${orderId}`)
     .then((order) => {
+      state.orderStatus = order.status;
+      if (order?.restaurant_lat != null && order?.restaurant_lng != null) {
+        updateRestaurantPin(Number(order.restaurant_lat), Number(order.restaurant_lng));
+      }
       if (order?.drop_lat != null && order?.drop_lng != null) {
         updateDropPin(Number(order.drop_lat), Number(order.drop_lng));
       }
@@ -375,8 +457,16 @@ function connectSse(orderId) {
   };
   es.addEventListener('status', (e) => {
     const data = JSON.parse(e.data);
+    state.orderStatus = data.status;
     document.getElementById('track-status').textContent = data.status;
     document.getElementById('track-payment').textContent = data.payment_status;
+    if (data.restaurant_lat != null && data.restaurant_lng != null) {
+      updateRestaurantPin(Number(data.restaurant_lat), Number(data.restaurant_lng));
+    }
+    if (data.drop_lat != null && data.drop_lng != null) {
+      updateDropPin(Number(data.drop_lat), Number(data.drop_lng));
+    }
+    updateRestAndDropLines();
     updateStepper(data.status);
     appendLog('status', data);
   });

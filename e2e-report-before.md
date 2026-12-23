@@ -1,8 +1,8 @@
-# E2E Report (http://127.0.0.1:3010)
+# E2E Report (http://127.0.0.1:3000)
 
 - **Passed**: 34/34
 - **Failed**: 0
-- **Duration**: 1.81s
+- **Duration**: 2.00s
 
 | Area | Check | Expected | Actual | Result |
 |---|---|---|---|---|
