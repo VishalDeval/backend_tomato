@@ -1,15 +1,21 @@
 import express from 'express';
 import { pool } from './config/db.js';
+import { env } from './config/env.js';
 import { redis } from './config/redis.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
+import { createRateLimiter } from './middleware/rateLimit.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import evalRoutes from './modules/eval/eval.routes.js';
 import ordersRoutes from './modules/orders/orders.routes.js';
 import paymentsRoutes from './modules/payments/payments.routes.js';
 import ridersRoutes from './modules/riders/riders.routes.js';
 
-export function createApp() {
+export function createApp(options = {}) {
   const app = express();
+
+  const defaultLimit = options.rateLimitDefault ?? env.rateLimitDefault;
+  const ordersLimit = options.rateLimitOrders ?? env.rateLimitOrders;
+  const locationLimit = options.rateLimitLocation ?? env.rateLimitLocation;
 
   // Webhook needs raw body before express.json()
   app.use('/api/payments/webhook', express.raw({ type: '*/*' }));
@@ -31,11 +37,18 @@ export function createApp() {
     }
   });
 
-  app.use('/api/auth', authRoutes);
+  // Exempt /health, /docs, /api/eval/actors, /api/payments/webhook
   app.use('/api/eval', evalRoutes);
-  app.use('/api/orders', ordersRoutes);
   app.use('/api/payments', paymentsRoutes);
-  app.use('/api/riders', ridersRoutes);
+
+  const defaultLimiter = createRateLimiter({ name: 'default', max: defaultLimit });
+  const ordersLimiter = createRateLimiter({ name: 'orders', max: ordersLimit });
+  const locationLimiter = createRateLimiter({ name: 'location', max: locationLimit });
+
+  app.use('/api/auth', defaultLimiter, authRoutes);
+  app.use('/api/orders', ordersLimiter, ordersRoutes);
+  app.use('/api/riders/:id/location', locationLimiter);
+  app.use('/api/riders', defaultLimiter, ridersRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
