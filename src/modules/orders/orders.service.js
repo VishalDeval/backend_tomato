@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { pool, withTx } from '../../config/db.js';
 import { AppError } from '../../middleware/errors.js';
 import { assertOrderOwnership, validateTransition } from './transitions.js';
+import { enqueueDispatch } from '../dispatch/dispatch.queue.js';
+import { dispatchWaitingOrders } from '../dispatch/dispatch.service.js';
 
 export function formatOrder(row) {
   return {
@@ -88,7 +90,7 @@ export async function getOrderById(orderId, user) {
 }
 
 export async function transitionOrderStatus({ orderId, toStatus, actor }) {
-  return withTx(async (client) => {
+  const result = await withTx(async (client) => {
     // Lock order first
     const { rows } = await client.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [orderId]);
     if (rows.length === 0) {
@@ -134,4 +136,13 @@ export async function transitionOrderStatus({ orderId, toStatus, actor }) {
       freedRider: Boolean(freesRider),
     };
   });
+
+  if (toStatus === 'READY') {
+    await enqueueDispatch(result.order.id, 0);
+  }
+  if (result.freedRider) {
+    await dispatchWaitingOrders();
+  }
+
+  return result;
 }

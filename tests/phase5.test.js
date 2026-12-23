@@ -1,0 +1,200 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import crypto from 'node:crypto';
+import request from 'supertest';
+import { createApp } from '../src/app.js';
+import { pool } from '../src/config/db.js';
+import { redis } from '../src/config/redis.js';
+import { env } from '../src/config/env.js';
+import { RIDERS_GEO_KEY, RIDERS_SEEN_KEY } from '../src/modules/riders/riders.service.js';
+import { dispatchOrder, expireOffer } from '../src/modules/dispatch/dispatch.service.js';
+import { dispatchQueue } from '../src/modules/dispatch/dispatch.queue.js';
+
+const app = createApp();
+
+function signWebhook(bodyStr) {
+  const t = Math.floor(Date.now() / 1000);
+  const v1 = crypto.createHmac('sha256', env.paymentWebhookSecret).update(`${t}.${bodyStr}`).digest('hex');
+  return `t=${t},v1=${v1}`;
+}
+
+async function createPaidReadyOrder(customerToken, restaurantToken, restaurantId, idx) {
+  const orderRes = await request(app)
+    .post('/api/orders')
+    .set('Authorization', `Bearer ${customerToken}`)
+    .set('Idempotency-Key', `p5-${Date.now()}-${idx}-${Math.random()}`)
+    .send({
+      restaurant_id: restaurantId,
+      items: [{ name: 'Dosa', qty: 1, price: 9000 }],
+      drop: { lat: 28.99, lng: 77.71 },
+    });
+  const orderId = orderRes.body.id;
+
+  const payBody = JSON.stringify({
+    id: `evt_p5_${Date.now()}_${idx}_${Math.random()}`,
+    type: 'payment.succeeded',
+    data: { order_id: orderId, amount: 9000 },
+  });
+  await request(app)
+    .post('/api/payments/webhook')
+    .set('Content-Type', 'application/json')
+    .set('X-Signature', signWebhook(payBody))
+    .send(payBody);
+
+  await request(app)
+    .post(`/api/orders/${orderId}/status`)
+    .set('Authorization', `Bearer ${restaurantToken}`)
+    .send({ status: 'ACCEPTED' });
+
+  await request(app)
+    .post(`/api/orders/${orderId}/status`)
+    .set('Authorization', `Bearer ${restaurantToken}`)
+    .send({ status: 'READY' });
+
+  return orderId;
+}
+
+describe('Phase 5: Dispatch and concurrency', () => {
+  afterAll(async () => {
+    await dispatchQueue.close();
+    await pool.end();
+    await redis.quit();
+  });
+
+  it('20 parallel accepts on one offer: exactly one 200, rest 409', async () => {
+    await redis.del(RIDERS_GEO_KEY, RIDERS_SEEN_KEY);
+    const actorsRes = await request(app)
+      .post('/api/eval/actors')
+      .send({
+        riders: 1,
+        restaurants: 1,
+        customers: 1,
+        near: { lat: 28.98, lng: 77.70 },
+        rider_capacity: 2,
+      });
+    const { riders, restaurants, customers } = actorsRes.body;
+
+    await request(app)
+      .post(`/api/riders/${riders[0].id}/location`)
+      .set('Authorization', `Bearer ${riders[0].token}`)
+      .send({ lat: 28.98, lng: 77.70 });
+
+    const orderId = await createPaidReadyOrder(
+      customers[0].token,
+      restaurants[0].token,
+      restaurants[0].id,
+      1
+    );
+
+    const disp = await dispatchOrder(orderId);
+    expect(disp.offered).toBeTruthy();
+
+    const offersRes = await request(app)
+      .get(`/api/riders/${riders[0].id}/offers`)
+      .set('Authorization', `Bearer ${riders[0].token}`);
+    expect(offersRes.status).toBe(200);
+    expect(offersRes.body.offers).toHaveLength(1);
+    const offerId = offersRes.body.offers[0].offer_id;
+
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        request(app)
+          .post(`/api/riders/${riders[0].id}/offers/${offerId}/accept`)
+          .set('Authorization', `Bearer ${riders[0].token}`)
+      )
+    );
+
+    const okCount = results.filter((r) => r.status === 200).length;
+    const conflictCount = results.filter((r) => r.status === 409).length;
+    expect(okCount).toBe(1);
+    expect(conflictCount).toBe(19);
+  });
+
+  it('one rider flooded with 5 orders never exceeds capacity=2', async () => {
+    await redis.del(RIDERS_GEO_KEY, RIDERS_SEEN_KEY);
+    const actorsRes = await request(app)
+      .post('/api/eval/actors')
+      .send({
+        riders: 1,
+        restaurants: 1,
+        customers: 1,
+        near: { lat: 28.98, lng: 77.70 },
+        rider_capacity: 2,
+      });
+    const { riders, restaurants, customers } = actorsRes.body;
+
+    await request(app)
+      .post(`/api/riders/${riders[0].id}/location`)
+      .set('Authorization', `Bearer ${riders[0].token}`)
+      .send({ lat: 28.98, lng: 77.70 });
+
+    const orderIds = [];
+    for (let i = 0; i < 5; i++) {
+      orderIds.push(
+        await createPaidReadyOrder(customers[0].token, restaurants[0].token, restaurants[0].id, 10 + i)
+      );
+    }
+
+    await Promise.all(orderIds.map((id) => dispatchOrder(id)));
+
+    const offersRes = await request(app)
+      .get(`/api/riders/${riders[0].id}/offers`)
+      .set('Authorization', `Bearer ${riders[0].token}`);
+    expect(offersRes.body.offers.length).toBeLessThanOrEqual(2);
+
+    // Accept the 2 offers
+    for (const off of offersRes.body.offers) {
+      const acc = await request(app)
+        .post(`/api/riders/${riders[0].id}/offers/${off.offer_id}/accept`)
+        .set('Authorization', `Bearer ${riders[0].token}`);
+      expect(acc.status).toBe(200);
+    }
+
+    // Check DB capacity invariant
+    const { rows: violations } = await pool.query(`
+      SELECT rider_id FROM orders o JOIN riders r ON r.user_id = o.rider_id
+      WHERE o.status IN ('READY','PICKED_UP')
+      GROUP BY rider_id, r.capacity HAVING COUNT(*) > r.capacity
+    `);
+    expect(violations).toHaveLength(0);
+  });
+
+  it('expires offer and re-dispatches to next nearest rider', async () => {
+    await redis.del(RIDERS_GEO_KEY, RIDERS_SEEN_KEY);
+    const actorsRes = await request(app)
+      .post('/api/eval/actors')
+      .send({
+        riders: 2,
+        restaurants: 1,
+        customers: 1,
+        near: { lat: 28.98, lng: 77.70 },
+        rider_capacity: 2,
+      });
+    const { riders, restaurants, customers } = actorsRes.body;
+
+    // Rider 0 is closer than Rider 1
+    await request(app)
+      .post(`/api/riders/${riders[0].id}/location`)
+      .set('Authorization', `Bearer ${riders[0].token}`)
+      .send({ lat: 28.98, lng: 77.70 });
+    await request(app)
+      .post(`/api/riders/${riders[1].id}/location`)
+      .set('Authorization', `Bearer ${riders[1].token}`)
+      .send({ lat: 28.99, lng: 77.71 });
+
+    const orderId = await createPaidReadyOrder(
+      customers[0].token,
+      restaurants[0].token,
+      restaurants[0].id,
+      99
+    );
+
+    const first = await dispatchOrder(orderId);
+    expect(first.riderId).toBe(riders[0].id);
+
+    const expired = await expireOffer(first.offered, orderId);
+    expect(expired).toBe(true);
+
+    const second = await dispatchOrder(orderId);
+    expect(second.riderId).toBe(riders[1].id);
+  });
+});
