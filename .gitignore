@@ -11,3 +11,6 @@ dist/
 AGENTS.md
 ASSUMPTIONS.md
 PROGRESS.md
+.env
+.env.local
+.env.example
