@@ -1,0 +1,421 @@
+const ORDER_STEPS = ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED'];
+
+const VIEW_META = {
+  customer: ['Customer Portal', 'Place orders, track deliveries live over SSE, and monitor ETA.'],
+  restaurant: ['Restaurant Kitchen', 'Accept paid orders and mark them READY to trigger async dispatch.'],
+  rider: ['Rider Console', 'Send Redis GEO pings, accept dispatch offers, and complete deliveries.'],
+  admin: ['Admin Ops', 'Inspect deterministic delay reason counts across active orders.'],
+  support: ['AI Support', 'Ask order questions grounded strictly in PostgreSQL tool data.'],
+};
+
+const state = {
+  token: localStorage.getItem('tomato_token') || '',
+  user: JSON.parse(localStorage.getItem('tomato_user') || 'null'),
+  demoActors: JSON.parse(localStorage.getItem('tomato_demo_actors') || 'null'),
+  authMode: 'login',
+  sse: null,
+};
+
+function toast(msg, type = 'ok') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+function setSession(user, token) {
+  state.user = user;
+  state.token = token;
+  localStorage.setItem('tomato_user', JSON.stringify(user));
+  localStorage.setItem('tomato_token', token);
+  renderSession();
+}
+
+function renderSession() {
+  const badge = document.getElementById('session-badge');
+  if (state.user) {
+    badge.textContent = `${state.user.role.toUpperCase()} • ${state.user.id.slice(0, 8)}`;
+    badge.className = 'badge badge-active';
+  } else {
+    badge.textContent = 'Not signed in';
+    badge.className = 'badge';
+  }
+  const demoBar = document.getElementById('demo-actors-bar');
+  demoBar.classList.toggle('hidden', !state.demoActors);
+}
+
+async function api(path, { method = 'GET', body, headers = {} } = {}) {
+  const h = { ...headers };
+  if (state.token) h.Authorization = `Bearer ${state.token}`;
+  if (body !== undefined) h['Content-Type'] = 'application/json';
+  const res = await fetch(path, {
+    method,
+    headers: h,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error?.message || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+// Health check
+async function checkHealth() {
+  const pill = document.getElementById('health-pill');
+  try {
+    const res = await fetch('/health');
+    const data = await res.json();
+    if (res.ok && data.status === 'ok') {
+      pill.className = 'health-pill ok';
+      pill.innerHTML = '<span class="pulse"></span> API + DB + Redis OK';
+    } else {
+      throw new Error('degraded');
+    }
+  } catch {
+    pill.className = 'health-pill err';
+    pill.innerHTML = '<span class="pulse"></span> API Unreachable';
+  }
+}
+
+// Navigation
+document.querySelectorAll('.nav-item').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const view = btn.dataset.view;
+    document.querySelectorAll('.nav-item').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+    document.getElementById(`view-${view}`).classList.add('active');
+    const [title, sub] = VIEW_META[view];
+    document.getElementById('view-title').textContent = title;
+    document.getElementById('view-subtitle').textContent = sub;
+  });
+});
+
+// Auth Modal
+const authModal = document.getElementById('auth-modal');
+document.getElementById('btn-open-auth').addEventListener('click', () => authModal.classList.remove('hidden'));
+document.getElementById('btn-close-auth').addEventListener('click', () => authModal.classList.add('hidden'));
+
+document.querySelectorAll('[data-auth-tab]').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    state.authMode = tab.dataset.authTab;
+    document.querySelectorAll('[data-auth-tab]').forEach((t) => t.classList.remove('active'));
+    tab.classList.add('active');
+    const isReg = state.authMode === 'register';
+    document.getElementById('auth-name-wrap').classList.toggle('hidden', !isReg);
+    document.getElementById('auth-role-wrap').classList.toggle('hidden', !isReg);
+    document.getElementById('auth-submit-btn').textContent = isReg ? 'Register' : 'Login';
+  });
+});
+
+document.getElementById('auth-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = document.getElementById('auth-email').value.trim();
+  const password = document.getElementById('auth-password').value;
+  try {
+    let data;
+    if (state.authMode === 'register') {
+      const name = document.getElementById('auth-name').value.trim() || 'User';
+      const role = document.getElementById('auth-role').value;
+      data = await api('/api/auth/register', { method: 'POST', body: { name, email, password, role } });
+    } else {
+      data = await api('/api/auth/login', { method: 'POST', body: { email, password } });
+    }
+    setSession(data.user, data.token);
+    authModal.classList.add('hidden');
+    toast(`Signed in as ${data.user.role}`);
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+});
+
+// Quick Demo Setup
+document.getElementById('btn-demo-setup').addEventListener('click', async () => {
+  try {
+    const res = await fetch('/api/eval/actors', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        riders: 1,
+        restaurants: 1,
+        customers: 1,
+        near: { lat: 28.98, lng: 77.70 },
+        rider_capacity: 2,
+      }),
+    });
+    const actors = await res.json();
+    if (!res.ok) throw new Error(actors?.error?.message || 'Failed to create demo actors');
+
+    state.demoActors = actors;
+    localStorage.setItem('tomato_demo_actors', JSON.stringify(actors));
+
+    // Seed rider location immediately
+    const rider = actors.riders[0];
+    await fetch(`/api/riders/${rider.id}/location`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rider.token}` },
+      body: JSON.stringify({ lat: 28.98, lng: 77.70 }),
+    });
+
+    document.getElementById('order-restaurant-id').value = actors.restaurants[0].id;
+    setSession({ id: actors.customers[0].id, role: 'customer' }, actors.customers[0].token);
+    toast('Demo actors created (Customer active, Rider location seeded)');
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+});
+
+document.querySelectorAll('[data-demo-role]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if (!state.demoActors) return;
+    const role = btn.dataset.demoRole;
+    const actor = state.demoActors[`${role}s`]?.[0];
+    if (!actor) return;
+    setSession({ id: actor.id, role }, actor.token);
+    authModal.classList.add('hidden');
+    toast(`Switched to demo ${role}`);
+  });
+});
+
+// Order total preview
+function updateTotalPreview() {
+  const qty = Number(document.getElementById('order-item-qty').value || 0);
+  const price = Number(document.getElementById('order-item-price').value || 0);
+  document.getElementById('order-total-preview').textContent = `₹${((qty * price) / 100).toFixed(2)}`;
+}
+document.getElementById('order-item-qty').addEventListener('input', updateTotalPreview);
+document.getElementById('order-item-price').addEventListener('input', updateTotalPreview);
+
+// Place Order
+document.getElementById('order-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const order = await api('/api/orders', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
+      body: {
+        restaurant_id: document.getElementById('order-restaurant-id').value.trim(),
+        items: [{
+          name: document.getElementById('order-item-name').value.trim(),
+          qty: Number(document.getElementById('order-item-qty').value),
+          price: Number(document.getElementById('order-item-price').value),
+        }],
+        drop: {
+          lat: Number(document.getElementById('order-drop-lat').value),
+          lng: Number(document.getElementById('order-drop-lng').value),
+        },
+      },
+    });
+    document.getElementById('track-order-id').value = order.id;
+    document.getElementById('rest-order-id').value = order.id;
+    document.getElementById('rider-order-id').value = order.id;
+    document.getElementById('support-order-id').value = order.id;
+    toast(`Order created: ${order.id.slice(0, 8)} (${order.status})`);
+    connectSse(order.id);
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+});
+
+// SSE Tracking
+function updateStepper(status) {
+  const idx = ORDER_STEPS.indexOf(status);
+  document.querySelectorAll('#order-stepper .step').forEach((el) => {
+    el.classList.remove('done', 'current');
+    const stepIdx = ORDER_STEPS.indexOf(el.dataset.step);
+    if (stepIdx >= 0 && idx >= 0) {
+      if (stepIdx < idx) el.classList.add('done');
+      if (stepIdx === idx) el.classList.add('current');
+    }
+  });
+}
+
+function appendLog(event, data) {
+  const box = document.getElementById('sse-log');
+  if (box.querySelector('.muted')) box.innerHTML = '';
+  const line = document.createElement('div');
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${event}: ${JSON.stringify(data)}`;
+  box.prepend(line);
+}
+
+function connectSse(orderId) {
+  if (state.sse) state.sse.close();
+  if (!orderId || !state.token) {
+    toast('Order ID and sign-in required for SSE', 'err');
+    return;
+  }
+  const tag = document.getElementById('sse-status');
+  const es = new EventSource(`/api/orders/${orderId}/track?token=${encodeURIComponent(state.token)}`);
+  state.sse = es;
+
+  es.onopen = () => {
+    tag.textContent = 'LIVE';
+    tag.className = 'tag live';
+  };
+  es.onerror = () => {
+    tag.textContent = 'Error / Closed';
+    tag.className = 'tag';
+  };
+  es.addEventListener('status', (e) => {
+    const data = JSON.parse(e.data);
+    document.getElementById('track-status').textContent = data.status;
+    document.getElementById('track-payment').textContent = data.payment_status;
+    updateStepper(data.status);
+    appendLog('status', data);
+  });
+  es.addEventListener('eta', (e) => {
+    const data = JSON.parse(e.data);
+    document.getElementById('track-eta').textContent = `${data.eta_minutes} min (${data.eta_seconds}s)`;
+    appendLog('eta', data);
+  });
+  es.addEventListener('location', (e) => {
+    appendLog('location', JSON.parse(e.data));
+  });
+}
+
+document.getElementById('btn-track-start').addEventListener('click', () => {
+  connectSse(document.getElementById('track-order-id').value.trim());
+});
+document.getElementById('btn-track-stop').addEventListener('click', () => {
+  if (state.sse) {
+    state.sse.close();
+    state.sse = null;
+    document.getElementById('sse-status').textContent = 'Disconnected';
+    document.getElementById('sse-status').className = 'tag';
+  }
+});
+
+// Restaurant Controls
+document.querySelectorAll('[data-rest-status]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const orderId = document.getElementById('rest-order-id').value.trim();
+    try {
+      const res = await api(`/api/orders/${orderId}/status`, {
+        method: 'POST',
+        body: { status: btn.dataset.restStatus },
+      });
+      document.getElementById('rest-output').textContent = JSON.stringify(res, null, 2);
+      toast(`Order moved to ${res.status}`);
+    } catch (err) {
+      document.getElementById('rest-output').textContent = err.message;
+      toast(err.message, 'err');
+    }
+  });
+});
+
+// Rider Controls
+async function pingRiderLocation() {
+  if (!state.user) return toast('Sign in as rider first', 'err');
+  try {
+    await api(`/api/riders/${state.user.id}/location`, {
+      method: 'POST',
+      body: {
+        lat: Number(document.getElementById('rider-lat').value),
+        lng: Number(document.getElementById('rider-lng').value),
+      },
+    });
+    toast('Location updated in Redis GEO');
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+}
+
+document.getElementById('btn-rider-ping').addEventListener('click', pingRiderLocation);
+document.getElementById('btn-rider-step').addEventListener('click', () => {
+  const latEl = document.getElementById('rider-lat');
+  const lngEl = document.getElementById('rider-lng');
+  latEl.value = (Number(latEl.value) + 0.004).toFixed(4);
+  lngEl.value = (Number(lngEl.value) + 0.004).toFixed(4);
+  pingRiderLocation();
+});
+
+document.getElementById('btn-refresh-offers').addEventListener('click', async () => {
+  if (!state.user) return toast('Sign in as rider first', 'err');
+  try {
+    const data = await api(`/api/riders/${state.user.id}/offers`);
+    const list = document.getElementById('offers-list');
+    if (!data.offers.length) {
+      list.innerHTML = '<div class="muted">No pending offers right now.</div>';
+      return;
+    }
+    list.innerHTML = '';
+    for (const off of data.offers) {
+      const row = document.createElement('div');
+      row.className = 'offer-item';
+      row.innerHTML = `<div><div><strong>Order:</strong> ${off.order_id.slice(0, 8)}</div><div class="muted">Offer: ${off.offer_id.slice(0, 8)}</div></div>`;
+      const accBtn = document.createElement('button');
+      accBtn.className = 'btn btn-primary btn-sm';
+      accBtn.textContent = 'Accept';
+      accBtn.onclick = async () => {
+        try {
+          await api(`/api/riders/${state.user.id}/offers/${off.offer_id}/accept`, { method: 'POST' });
+          document.getElementById('rider-order-id').value = off.order_id;
+          toast('Offer accepted!');
+          document.getElementById('btn-refresh-offers').click();
+        } catch (err) {
+          toast(err.message, 'err');
+        }
+      };
+      row.appendChild(accBtn);
+      list.appendChild(row);
+    }
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+});
+
+document.querySelectorAll('[data-rider-status]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const orderId = document.getElementById('rider-order-id').value.trim();
+    try {
+      const res = await api(`/api/orders/${orderId}/status`, {
+        method: 'POST',
+        body: { status: btn.dataset.riderStatus },
+      });
+      toast(`Order marked ${res.status}`);
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+});
+
+// Admin Delays
+document.getElementById('btn-refresh-delays').addEventListener('click', async () => {
+  try {
+    const data = await api('/api/ops/delays');
+    const grid = document.getElementById('delays-grid');
+    grid.innerHTML = '';
+    for (const [reason, count] of Object.entries(data.counts)) {
+      const card = document.createElement('div');
+      card.className = 'delay-card';
+      card.innerHTML = `<div class="delay-label">${reason}</div><div class="delay-count">${count}</div>`;
+      grid.appendChild(card);
+    }
+    toast(`Loaded ${data.total_active_orders} active orders`);
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+});
+
+// AI Support
+document.getElementById('support-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const orderId = document.getElementById('support-order-id').value.trim();
+  const question = document.getElementById('support-question').value.trim();
+  try {
+    const body = orderId ? { question, order_id: orderId } : { question };
+    const data = await api('/api/support/ask', { method: 'POST', body });
+    const box = document.getElementById('support-answer');
+    box.classList.remove('hidden');
+    box.textContent = data.answer;
+    toast('Support response received');
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+});
+
+renderSession();
+checkHealth();
+setInterval(checkHealth, 15_000);

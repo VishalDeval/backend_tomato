@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tomato Dispatch Console</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">🍅</div>
+        <div>
+          <div class="brand-name">Tomato</div>
+          <div class="brand-sub">Dispatch Console</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-view="customer">
+          <span class="nav-dot"></span> Customer
+        </button>
+        <button class="nav-item" data-view="restaurant">
+          <span class="nav-dot"></span> Restaurant
+        </button>
+        <button class="nav-item" data-view="rider">
+          <span class="nav-dot"></span> Rider
+        </button>
+        <button class="nav-item" data-view="admin">
+          <span class="nav-dot"></span> Admin Ops
+        </button>
+        <button class="nav-item" data-view="support">
+          <span class="nav-dot"></span> AI Support
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="btn-demo-setup" class="btn btn-primary btn-full">
+          Quick Demo Setup
+        </button>
+        <a href="/docs" target="_blank" rel="noopener" class="btn btn-ghost btn-full">
+          OpenAPI Docs ↗
+        </a>
+        <div id="health-pill" class="health-pill">
+          <span class="pulse"></span> Checking API...
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="view-title">Customer Portal</h1>
+          <p id="view-subtitle" class="muted">Place orders, track deliveries live over SSE, and monitor ETA.</p>
+        </div>
+        <div class="session-bar">
+          <span id="session-badge" class="badge badge-neutral">Not signed in</span>
+          <button id="btn-open-auth" class="btn btn-secondary">Sign In / Switch</button>
+        </div>
+      </header>
+
+      <!-- Toast Container -->
+      <div id="toast-container" class="toast-container"></div>
+
+      <!-- CUSTOMER VIEW -->
+      <section id="view-customer" class="view active">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2>Place New Order</h2>
+              <span class="tag">Idempotent</span>
+            </div>
+            <form id="order-form" class="form">
+              <label>
+                Restaurant ID
+                <input type="text" id="order-restaurant-id" placeholder="UUID (or use Quick Demo Setup)" required />
+              </label>
+              <div class="row-2">
+                <label>
+                  Item Name
+                  <input type="text" id="order-item-name" value="Masala Dosa" required />
+                </label>
+                <div class="row-2">
+                  <label>
+                    Qty
+                    <input type="number" id="order-item-qty" value="2" min="1" required />
+                  </label>
+                  <label>
+                    Price (paise)
+                    <input type="number" id="order-item-price" value="9000" min="0" required />
+                  </label>
+                </div>
+              </div>
+              <div class="row-2">
+                <label>
+                  Drop Lat
+                  <input type="number" step="0.0001" id="order-drop-lat" value="28.9950" required />
+                </label>
+                <label>
+                  Drop Lng
+                  <input type="number" step="0.0001" id="order-drop-lng" value="77.7150" required />
+                </label>
+              </div>
+              <div class="form-footer">
+                <span class="muted">Total: <strong id="order-total-preview">₹180.00</strong></span>
+                <button type="submit" class="btn btn-primary">Create Order</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Live Order Tracking</h2>
+              <span id="sse-status" class="tag">Disconnected</span>
+            </div>
+            <div class="inline-form">
+              <input type="text" id="track-order-id" placeholder="Order UUID" />
+              <button id="btn-track-start" class="btn btn-secondary">Connect SSE</button>
+              <button id="btn-track-stop" class="btn btn-ghost">Stop</button>
+            </div>
+
+            <div class="stepper" id="order-stepper">
+              <div class="step" data-step="PLACED">PLACED</div>
+              <div class="step" data-step="ACCEPTED">ACCEPTED</div>
+              <div class="step" data-step="READY">READY</div>
+              <div class="step" data-step="PICKED_UP">PICKED_UP</div>
+              <div class="step" data-step="DELIVERED">DELIVERED</div>
+            </div>
+
+            <div class="metrics-row">
+              <div class="metric">
+                <div class="metric-label">Status</div>
+                <div class="metric-value" id="track-status">—</div>
+              </div>
+              <div class="metric">
+                <div class="metric-label">Payment</div>
+                <div class="metric-value" id="track-payment">—</div>
+              </div>
+              <div class="metric">
+                <div class="metric-label">ETA</div>
+                <div class="metric-value" id="track-eta">—</div>
+              </div>
+            </div>
+
+            <div class="log-box" id="sse-log">
+              <div class="muted">Live SSE events will appear here...</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RESTAURANT VIEW -->
+      <section id="view-restaurant" class="view">
+        <div class="card max-w-lg">
+          <div class="card-header">
+            <h2>Kitchen Order Controls</h2>
+            <span class="tag">Restaurant Role</span>
+          </div>
+          <p class="muted">Accept paid orders and mark them READY to enqueue async rider dispatch.</p>
+          <div class="form">
+            <label>
+              Order ID
+              <input type="text" id="rest-order-id" placeholder="Order UUID" />
+            </label>
+            <div class="btn-group">
+              <button class="btn btn-primary" data-rest-status="ACCEPTED">Accept Order</button>
+              <button class="btn btn-success" data-rest-status="READY">Mark Ready (Dispatch)</button>
+              <button class="btn btn-danger" data-rest-status="CANCELLED">Cancel</button>
+            </div>
+          </div>
+          <pre id="rest-output" class="code-box">// Response will appear here</pre>
+        </div>
+      </section>
+
+      <!-- RIDER VIEW -->
+      <section id="view-rider" class="view">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2>Location Ping</h2>
+              <span class="tag">Redis GEO</span>
+            </div>
+            <div class="form">
+              <div class="row-2">
+                <label>
+                  Latitude
+                  <input type="number" step="0.0001" id="rider-lat" value="28.9800" />
+                </label>
+                <label>
+                  Longitude
+                  <input type="number" step="0.0001" id="rider-lng" value="77.7000" />
+                </label>
+              </div>
+              <div class="btn-group">
+                <button id="btn-rider-ping" class="btn btn-primary">Send Location Ping</button>
+                <button id="btn-rider-step" class="btn btn-secondary">Move Closer to Drop</button>
+              </div>
+            </div>
+            <hr class="divider" />
+            <div class="card-header">
+              <h3>Active Delivery Actions</h3>
+            </div>
+            <div class="form">
+              <label>
+                Assigned Order ID
+                <input type="text" id="rider-order-id" placeholder="Order UUID" />
+              </label>
+              <div class="btn-group">
+                <button class="btn btn-secondary" data-rider-status="PICKED_UP">Mark PICKED_UP</button>
+                <button class="btn btn-success" data-rider-status="DELIVERED">Mark DELIVERED</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Pending Dispatch Offers</h2>
+              <button id="btn-refresh-offers" class="btn btn-secondary btn-sm">Refresh</button>
+            </div>
+            <div id="offers-list" class="offers-list">
+              <div class="muted">No pending offers. Click Refresh after an order is marked READY.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ADMIN OPS VIEW -->
+      <section id="view-admin" class="view">
+        <div class="card">
+          <div class="card-header">
+            <h2>Live Delay Analytics</h2>
+            <button id="btn-refresh-delays" class="btn btn-secondary btn-sm">Refresh Stats</button>
+          </div>
+          <p class="muted">Deterministic delay reasons computed in code across all active orders (requires admin sign-in).</p>
+          <div id="delays-grid" class="delays-grid">
+            <div class="muted">Sign in as Admin and click Refresh Stats.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- AI SUPPORT VIEW -->
+      <section id="view-support" class="view">
+        <div class="card max-w-lg">
+          <div class="card-header">
+            <h2>AI Customer Support</h2>
+            <span class="tag">Tool-Grounded</span>
+          </div>
+          <p class="muted">Answers are generated strictly from database tool results (with deterministic fallback if no LLM key is configured).</p>
+          <form id="support-form" class="form">
+            <label>
+              Order ID (optional)
+              <input type="text" id="support-order-id" placeholder="Leave blank to list your recent orders" />
+            </label>
+            <label>
+              Question
+              <input type="text" id="support-question" value="Where is my order and is it delayed?" required />
+            </label>
+            <button type="submit" class="btn btn-primary">Ask Support</button>
+          </form>
+          <div id="support-answer" class="answer-box hidden"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Auth Modal -->
+  <div id="auth-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="card-header">
+        <h2>Sign In / Register</h2>
+        <button id="btn-close-auth" class="btn btn-ghost btn-sm">✕</button>
+      </div>
+      <div class="tabs">
+        <button class="tab active" data-auth-tab="login">Login</button>
+        <button class="tab" data-auth-tab="register">Register</button>
+      </div>
+      <form id="auth-form" class="form">
+        <label id="auth-name-wrap" class="hidden">
+          Name
+          <input type="text" id="auth-name" placeholder="Your name" />
+        </label>
+        <label>
+          Email
+          <input type="email" id="auth-email" placeholder="user@example.com" required />
+        </label>
+        <label>
+          Password
+          <input type="password" id="auth-password" placeholder="••••••" required />
+        </label>
+        <label id="auth-role-wrap" class="hidden">
+          Role
+          <select id="auth-role">
+            <option value="customer">Customer</option>
+            <option value="restaurant">Restaurant</option>
+            <option value="rider">Rider</option>
+          </select>
+        </label>
+        <button type="submit" class="btn btn-primary btn-full" id="auth-submit-btn">Login</button>
+      </form>
+      <div id="demo-actors-bar" class="demo-actors-bar hidden">
+        <div class="muted" style="margin-bottom:6px;">Demo actors ready — click to switch:</div>
+        <div class="btn-group">
+          <button class="btn btn-secondary btn-sm" data-demo-role="customer">Customer</button>
+          <button class="btn btn-secondary btn-sm" data-demo-role="restaurant">Restaurant</button>
+          <button class="btn btn-secondary btn-sm" data-demo-role="rider">Rider</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

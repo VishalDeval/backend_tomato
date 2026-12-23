@@ -40,6 +40,9 @@ export function createApp(options = {}) {
     }
   });
 
+  // Static production frontend
+  app.use(express.static('public'));
+
   // Exempt /health, /docs, /api/eval/actors, /api/payments/webhook
   const openApiSpec = buildOpenApiSpec();
   app.get('/docs/openapi.json', (_req, res) => res.json(openApiSpec));
