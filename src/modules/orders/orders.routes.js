@@ -5,6 +5,7 @@ import { requireRole } from '../../middleware/roles.js';
 import { validate } from '../../middleware/validate.js';
 import { AppError } from '../../middleware/errors.js';
 import { createOrder, getOrderById, transitionOrderStatus } from './orders.service.js';
+import { trackOrderSseHandler } from '../tracking/tracking.routes.js';
 
 const router = Router();
 
@@ -66,6 +67,8 @@ router.post(
     }
   }
 );
+
+router.get('/:id/track', trackOrderSseHandler);
 
 router.get('/:id', requireAuth, validate(idParamSchema, 'params'), async (req, res, next) => {
   try {

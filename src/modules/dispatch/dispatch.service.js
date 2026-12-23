@@ -3,6 +3,7 @@ import { AppError } from '../../middleware/errors.js';
 import { logger } from '../../config/logger.js';
 import { nearestRiders } from '../riders/riders.service.js';
 import { enqueueDispatch, enqueueOfferExpiry } from './dispatch.queue.js';
+import { publishOrderStateAndEta } from '../tracking/tracking.service.js';
 
 export async function getRiderPendingOffers(riderId) {
   const { rows } = await pool.query(
@@ -16,7 +17,7 @@ export async function getRiderPendingOffers(riderId) {
 }
 
 export async function acceptOffer({ riderId, offerId }) {
-  return withTx(async (client) => {
+  const accepted = await withTx(async (client) => {
     const { rows: lookup } = await client.query(
       'SELECT order_id FROM offers WHERE id = $1',
       [offerId]
@@ -88,6 +89,9 @@ export async function acceptOffer({ riderId, offerId }) {
       rider_id: riderId,
     };
   });
+
+  await publishOrderStateAndEta(accepted.order_id);
+  return accepted;
 }
 
 export async function dispatchOrder(orderId) {

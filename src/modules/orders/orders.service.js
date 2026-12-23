@@ -4,6 +4,7 @@ import { AppError } from '../../middleware/errors.js';
 import { assertOrderOwnership, validateTransition } from './transitions.js';
 import { enqueueDispatch } from '../dispatch/dispatch.queue.js';
 import { dispatchWaitingOrders } from '../dispatch/dispatch.service.js';
+import { publishOrderStateAndEta } from '../tracking/tracking.service.js';
 
 export function formatOrder(row) {
   return {
@@ -136,6 +137,8 @@ export async function transitionOrderStatus({ orderId, toStatus, actor }) {
       freedRider: Boolean(freesRider),
     };
   });
+
+  await publishOrderStateAndEta(result.order.id);
 
   if (toStatus === 'READY') {
     await enqueueDispatch(result.order.id, 0);
