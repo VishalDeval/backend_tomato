@@ -42,9 +42,8 @@ function haversineKm(lat1, lng1, lat2, lng2) {
 function ensureMap() {
   if (state.map || typeof L === 'undefined') return state.map;
   state.map = L.map('tracking-map', { zoomControl: true }).setView([28.985, 77.705], 13);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    subdomains: 'abcd',
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Tiles &copy; Esri',
     maxZoom: 19,
   }).addTo(state.map);
   return state.map;
@@ -167,15 +166,15 @@ function updateRiderPin(lat, lng) {
 
 function fitMapBounds() {
   if (!state.map) return;
-  state.map.invalidateSize();
+  state.map.invalidateSize(false);
   const pts = [];
   if (state.riderMarker) pts.push(state.riderMarker.getLatLng());
   if (state.restMarker) pts.push(state.restMarker.getLatLng());
   if (state.dropMarker) pts.push(state.dropMarker.getLatLng());
   if (pts.length >= 2) {
-    state.map.fitBounds(L.latLngBounds(pts), { padding: [45, 45], maxZoom: 15 });
+    state.map.fitBounds(L.latLngBounds(pts), { padding: [55, 55], maxZoom: 14, animate: false });
   } else if (pts.length === 1) {
-    state.map.setView(pts[0], 14);
+    state.map.setView(pts[0], 14, { animate: false });
   }
 }
 

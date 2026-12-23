@@ -228,6 +228,9 @@ input:focus, select:focus { border-color: var(--primary); }
   height: 290px;
   background: #0f141e;
 }
+.tracking-map .leaflet-tile-pane {
+  filter: invert(92%) hue-rotate(180deg) brightness(95%) contrast(92%);
+}
 .map-hud {
   display: flex;
   justify-content: space-between;
