@@ -104,6 +104,15 @@ export async function publishOrderStateAndEta(orderId) {
     drop_lng: snap.order.drop_lng,
   });
 
+  if (snap.order.rider_id && snap.riderLoc && (snap.order.status === 'READY' || snap.order.status === 'PICKED_UP')) {
+    await publishOrderEvent(orderId, 'location', {
+      order_id: orderId,
+      rider_id: snap.order.rider_id,
+      lat: snap.riderLoc.lat,
+      lng: snap.riderLoc.lng,
+    });
+  }
+
   await publishOrderEvent(orderId, 'eta', {
     order_id: orderId,
     eta_seconds: snap.etaSeconds,

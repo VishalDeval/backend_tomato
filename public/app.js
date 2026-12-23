@@ -178,6 +178,7 @@ function fitMapBounds() {
 }
 
 function resetMapTrail() {
+  state.riderId = null;
   state.trailCoords = [];
   state.riderLatLng = null;
   state.restLatLng = null;
@@ -458,6 +459,7 @@ function connectSse(orderId) {
   es.addEventListener('status', (e) => {
     const data = JSON.parse(e.data);
     state.orderStatus = data.status;
+    state.riderId = data.rider_id || null;
     document.getElementById('track-status').textContent = data.status;
     document.getElementById('track-payment').textContent = data.payment_status;
     if (data.restaurant_lat != null && data.restaurant_lng != null) {
@@ -465,6 +467,18 @@ function connectSse(orderId) {
     }
     if (data.drop_lat != null && data.drop_lng != null) {
       updateDropPin(Number(data.drop_lat), Number(data.drop_lng));
+    }
+    if (!state.riderId) {
+      if (state.riderMarker && state.map) {
+        state.map.removeLayer(state.riderMarker);
+        state.riderMarker = null;
+      }
+      if (state.routeLine && state.map) {
+        state.map.removeLayer(state.routeLine);
+        state.routeLine = null;
+      }
+      document.getElementById('hud-rider-coords').textContent = 'Rider: waiting for rider to accept…';
+      document.getElementById('hud-distance').textContent = 'Rider → Target: —';
     }
     updateRestAndDropLines();
     updateStepper(data.status);
@@ -477,7 +491,9 @@ function connectSse(orderId) {
   });
   es.addEventListener('location', (e) => {
     const data = JSON.parse(e.data);
-    updateRiderPin(Number(data.lat), Number(data.lng));
+    if (state.riderId) {
+      updateRiderPin(Number(data.lat), Number(data.lng));
+    }
     appendLog('location', data);
   });
 }
