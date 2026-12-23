@@ -6,6 +6,7 @@ import authRoutes from './modules/auth/auth.routes.js';
 import evalRoutes from './modules/eval/eval.routes.js';
 import ordersRoutes from './modules/orders/orders.routes.js';
 import paymentsRoutes from './modules/payments/payments.routes.js';
+import ridersRoutes from './modules/riders/riders.routes.js';
 
 export function createApp() {
   const app = express();
@@ -34,6 +35,7 @@ export function createApp() {
   app.use('/api/eval', evalRoutes);
   app.use('/api/orders', ordersRoutes);
   app.use('/api/payments', paymentsRoutes);
+  app.use('/api/riders', ridersRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
