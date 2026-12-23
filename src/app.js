@@ -4,6 +4,7 @@ import { redis } from './config/redis.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import evalRoutes from './modules/eval/eval.routes.js';
+import ordersRoutes from './modules/orders/orders.routes.js';
 
 export function createApp() {
   const app = express();
@@ -28,6 +29,7 @@ export function createApp() {
 
   app.use('/api/auth', authRoutes);
   app.use('/api/eval', evalRoutes);
+  app.use('/api/orders', ordersRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
