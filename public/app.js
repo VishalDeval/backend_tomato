@@ -262,8 +262,10 @@ document.getElementById('btn-demo-setup').addEventListener('click', async () => 
     });
 
     document.getElementById('order-restaurant-id').value = actors.restaurants[0].id;
+    document.getElementById('rider-lat').value = '28.9800';
+    document.getElementById('rider-lng').value = '77.7000';
     setSession({ id: actors.customers[0].id, role: 'customer' }, actors.customers[0].token);
-    toast('Demo actors created (Customer active, Rider location seeded)');
+    toast('Demo actors created (Customer active, Rider location seeded near 28.98, 77.70)');
   } catch (err) {
     toast(err.message, 'err');
   }
@@ -441,7 +443,13 @@ async function refreshRestaurantOrders() {
       row.className = 'order-row';
       const meta = document.createElement('div');
       meta.className = 'order-row-meta';
-      meta.innerHTML = `<div class="order-row-items">${itemsText || 'Order'} — ₹${(o.total / 100).toFixed(2)}</div><div class="order-row-sub">${o.id.slice(0, 8)} • ${o.status} • ${o.payment_status}</div>`;
+      const statusNote =
+        o.status === 'ACCEPTED'
+          ? ' (click Mark Ready to dispatch rider)'
+          : o.status === 'PLACED' && o.payment_status === 'UNPAID'
+          ? ' (awaiting payment)'
+          : '';
+      meta.innerHTML = `<div class="order-row-items">${itemsText || 'Order'} — ₹${(o.total / 100).toFixed(2)}</div><div class="order-row-sub">${o.id.slice(0, 8)} • ${o.status} • ${o.payment_status}${statusNote}</div>`;
 
       const actions = document.createElement('div');
       actions.className = 'order-row-actions';
@@ -511,12 +519,50 @@ async function pingRiderLocation() {
 }
 
 document.getElementById('btn-rider-ping').addEventListener('click', pingRiderLocation);
-document.getElementById('btn-rider-step').addEventListener('click', () => {
+
+document.getElementById('btn-rider-near-rest').addEventListener('click', () => {
+  document.getElementById('rider-lat').value = '28.9800';
+  document.getElementById('rider-lng').value = '77.7000';
+  pingRiderLocation();
+});
+
+document.getElementById('btn-rider-step').addEventListener('click', async () => {
   const latEl = document.getElementById('rider-lat');
   const lngEl = document.getElementById('rider-lng');
-  latEl.value = (Number(latEl.value) + 0.004).toFixed(4);
-  lngEl.value = (Number(lngEl.value) + 0.004).toFixed(4);
-  pingRiderLocation();
+  const curLat = Number(latEl.value);
+  const curLng = Number(lngEl.value);
+
+  // Move toward the assigned order's real drop location when available
+  let targetLat = Number(document.getElementById('order-drop-lat').value);
+  let targetLng = Number(document.getElementById('order-drop-lng').value);
+  const assignedOrderId = document.getElementById('rider-order-id').value.trim();
+  if (assignedOrderId && state.token) {
+    try {
+      const order = await api(`/api/orders/${assignedOrderId}`);
+      if (Number.isFinite(Number(order.drop_lat)) && Number.isFinite(Number(order.drop_lng))) {
+        targetLat = Number(order.drop_lat);
+        targetLng = Number(order.drop_lng);
+      }
+    } catch {
+      // Fall back to form coordinates
+    }
+  }
+
+  if (Number.isFinite(targetLat) && Number.isFinite(targetLng)) {
+    const dLat = targetLat - curLat;
+    const dLng = targetLng - curLng;
+    const nextLat = curLat + dLat * 0.35;
+    const nextLng = curLng + dLng * 0.35;
+    latEl.value = nextLat.toFixed(4);
+    lngEl.value = nextLng.toFixed(4);
+    const km = haversineKm(nextLat, nextLng, targetLat, targetLng);
+    await pingRiderLocation();
+    toast(`Moved rider to ${nextLat.toFixed(4)}, ${nextLng.toFixed(4)} (${km.toFixed(2)} km to drop)`);
+  } else {
+    latEl.value = (curLat + 0.004).toFixed(4);
+    lngEl.value = (curLng + 0.004).toFixed(4);
+    await pingRiderLocation();
+  }
 });
 
 document.getElementById('btn-refresh-offers').addEventListener('click', async () => {
@@ -525,7 +571,8 @@ document.getElementById('btn-refresh-offers').addEventListener('click', async ()
     const data = await api(`/api/riders/${state.user.id}/offers`);
     const list = document.getElementById('offers-list');
     if (!data.offers.length) {
-      list.innerHTML = '<div class="muted">No pending offers right now.</div>';
+      list.innerHTML =
+        '<div class="muted">No pending offers right now. Make sure: (1) the restaurant clicked <strong>Mark Ready</strong> (not just Accept), and (2) your rider is within <strong>25 km</strong> of the restaurant (use <strong>Move Near Restaurant</strong> for demo orders near 28.98, 77.70).</div>';
       return;
     }
     list.innerHTML = '';
