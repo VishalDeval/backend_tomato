@@ -5,10 +5,13 @@ import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import evalRoutes from './modules/eval/eval.routes.js';
 import ordersRoutes from './modules/orders/orders.routes.js';
+import paymentsRoutes from './modules/payments/payments.routes.js';
 
 export function createApp() {
   const app = express();
 
+  // Webhook needs raw body before express.json()
+  app.use('/api/payments/webhook', express.raw({ type: '*/*' }));
   app.use(express.json());
 
   app.get('/health', async (_req, res) => {
@@ -30,6 +33,7 @@ export function createApp() {
   app.use('/api/auth', authRoutes);
   app.use('/api/eval', evalRoutes);
   app.use('/api/orders', ordersRoutes);
+  app.use('/api/payments', paymentsRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

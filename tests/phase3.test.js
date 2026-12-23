@@ -1,0 +1,134 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import crypto from 'node:crypto';
+import request from 'supertest';
+import { createApp } from '../src/app.js';
+import { pool } from '../src/config/db.js';
+import { redis } from '../src/config/redis.js';
+import { env } from '../src/config/env.js';
+
+const app = createApp();
+
+function signPayload(payloadStr, timestampSec, secret = env.paymentWebhookSecret) {
+  const v1 = crypto
+    .createHmac('sha256', secret)
+    .update(`${timestampSec}.${payloadStr}`)
+    .digest('hex');
+  return `t=${timestampSec},v1=${v1}`;
+}
+
+describe('Phase 3: Payment webhook', () => {
+  let actors;
+  let orderId;
+
+  beforeAll(async () => {
+    const res = await request(app)
+      .post('/api/eval/actors')
+      .send({
+        riders: 0,
+        restaurants: 1,
+        customers: 1,
+        near: { lat: 28.98, lng: 77.70 },
+      });
+    actors = res.body;
+
+    const orderRes = await request(app)
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${actors.customers[0].token}`)
+      .set('Idempotency-Key', `pay-test-${Date.now()}`)
+      .send({
+        restaurant_id: actors.restaurants[0].id,
+        items: [{ name: 'Dosa', qty: 2, price: 9000 }],
+        drop: { lat: 28.99, lng: 77.71 },
+      });
+    orderId = orderRes.body.id;
+  });
+
+  afterAll(async () => {
+    await pool.end();
+    await redis.quit();
+  });
+
+  it('rejects forged signature with 401', async () => {
+    const body = JSON.stringify({
+      id: `evt_forged_${Date.now()}`,
+      type: 'payment.succeeded',
+      data: { order_id: orderId, amount: 18000 },
+    });
+    const res = await request(app)
+      .post('/api/payments/webhook')
+      .set('Content-Type', 'application/json')
+      .set('X-Signature', `t=${Math.floor(Date.now() / 1000)},v1=deadbeef`)
+      .send(body);
+
+    expect(res.status).toBe(401);
+  });
+
+  it('rejects stale timestamp (> 5 min) with 401', async () => {
+    const body = JSON.stringify({
+      id: `evt_stale_${Date.now()}`,
+      type: 'payment.succeeded',
+      data: { order_id: orderId, amount: 18000 },
+    });
+    const staleT = Math.floor(Date.now() / 1000) - 400;
+    const res = await request(app)
+      .post('/api/payments/webhook')
+      .set('Content-Type', 'application/json')
+      .set('X-Signature', signPayload(body, staleT))
+      .send(body);
+
+    expect(res.status).toBe(401);
+  });
+
+  it('rejects wrong amount with 422', async () => {
+    const body = JSON.stringify({
+      id: `evt_wrong_${Date.now()}`,
+      type: 'payment.succeeded',
+      data: { order_id: orderId, amount: 9999 },
+    });
+    const nowT = Math.floor(Date.now() / 1000);
+    const res = await request(app)
+      .post('/api/payments/webhook')
+      .set('Content-Type', 'application/json')
+      .set('X-Signature', signPayload(body, nowT))
+      .send(body);
+
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe('AMOUNT_MISMATCH');
+  });
+
+  it('marks order paid on valid webhook and returns duplicate:true on replay', async () => {
+    const evtId = `evt_ok_${Date.now()}`;
+    const body = JSON.stringify({
+      id: evtId,
+      type: 'payment.succeeded',
+      data: { order_id: orderId, amount: 18000 },
+    });
+    const nowT = Math.floor(Date.now() / 1000);
+    const sig = signPayload(body, nowT);
+
+    const first = await request(app)
+      .post('/api/payments/webhook')
+      .set('Content-Type', 'application/json')
+      .set('X-Signature', sig)
+      .send(body);
+    expect(first.status).toBe(200);
+    expect(first.body.payment_status).toBe('PAID');
+
+    // Duplicate event
+    const second = await request(app)
+      .post('/api/payments/webhook')
+      .set('Content-Type', 'application/json')
+      .set('X-Signature', sig)
+      .send(body);
+    expect(second.status).toBe(200);
+    expect(second.body.duplicate).toBe(true);
+
+    // Restaurant can now ACCEPT the order
+    const accept = await request(app)
+      .post(`/api/orders/${orderId}/status`)
+      .set('Authorization', `Bearer ${actors.restaurants[0].token}`)
+      .send({ status: 'ACCEPTED' });
+    expect(accept.status).toBe(200);
+    expect(accept.body.status).toBe('ACCEPTED');
+  });
+});
