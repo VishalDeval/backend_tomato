@@ -3,3 +3,8 @@ node_modules/
 .DS_Store
 coverage/
 *.log
+
+# Internal development files
+AGENTS.md
+ASSUMPTIONS.md
+PROGRESS.md
