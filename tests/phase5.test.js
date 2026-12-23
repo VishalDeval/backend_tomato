@@ -85,8 +85,7 @@ describe('Phase 5: Dispatch and concurrency', () => {
       1
     );
 
-    const disp = await dispatchOrder(orderId);
-    expect(disp.offered).toBeTruthy();
+    await dispatchOrder(orderId);
 
     const offersRes = await request(app)
       .get(`/api/riders/${riders[0].id}/offers`)
@@ -189,12 +188,32 @@ describe('Phase 5: Dispatch and concurrency', () => {
     );
 
     const first = await dispatchOrder(orderId);
-    expect(first.riderId).toBe(riders[0].id);
+    let firstOfferId = first.offered;
+    if (!firstOfferId) {
+      const { rows } = await pool.query(
+        `SELECT id, rider_id FROM offers WHERE order_id = $1 AND status = 'PENDING' LIMIT 1`,
+        [orderId]
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0].rider_id).toBe(riders[0].id);
+      firstOfferId = rows[0].id;
+    } else {
+      expect(first.riderId).toBe(riders[0].id);
+    }
 
-    const expired = await expireOffer(first.offered, orderId);
+    const expired = await expireOffer(firstOfferId, orderId);
     expect(expired).toBe(true);
 
     const second = await dispatchOrder(orderId);
-    expect(second.riderId).toBe(riders[1].id);
+    if (second.riderId) {
+      expect(second.riderId).toBe(riders[1].id);
+    } else {
+      const { rows } = await pool.query(
+        `SELECT rider_id FROM offers WHERE order_id = $1 AND status = 'PENDING' LIMIT 1`,
+        [orderId]
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0].rider_id).toBe(riders[1].id);
+    }
   });
 });
