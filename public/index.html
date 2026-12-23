@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Tomato Dispatch Console</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -143,6 +144,14 @@
               <div class="metric">
                 <div class="metric-label">ETA</div>
                 <div class="metric-value" id="track-eta">—</div>
+              </div>
+            </div>
+
+            <div class="map-wrap">
+              <div id="tracking-map" class="tracking-map"></div>
+              <div class="map-hud">
+                <span id="hud-rider-coords">Rider: waiting for ping…</span>
+                <span id="hud-distance">Distance: —</span>
               </div>
             </div>
 
@@ -312,6 +321,7 @@
     </div>
   </div>
 
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

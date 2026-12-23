@@ -14,7 +14,108 @@ const state = {
   demoActors: JSON.parse(localStorage.getItem('tomato_demo_actors') || 'null'),
   authMode: 'login',
   sse: null,
+  map: null,
+  riderMarker: null,
+  dropMarker: null,
+  routeLine: null,
+  trailLine: null,
+  trailCoords: [],
+  dropLatLng: null,
 };
+
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function ensureMap() {
+  if (state.map || typeof L === 'undefined') return state.map;
+  state.map = L.map('tracking-map', { zoomControl: true }).setView([28.985, 77.705], 13);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap &copy; CARTO',
+    maxZoom: 19,
+  }).addTo(state.map);
+  return state.map;
+}
+
+function updateDropPin(lat, lng) {
+  const map = ensureMap();
+  if (!map || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  state.dropLatLng = [lat, lng];
+  const icon = L.divIcon({ className: '', html: '<div class="map-pin drop">📍</div>', iconSize: [30, 30], iconAnchor: [15, 15] });
+  if (!state.dropMarker) {
+    state.dropMarker = L.marker([lat, lng], { icon }).addTo(map).bindTooltip('Drop-off');
+  } else {
+    state.dropMarker.setLatLng([lat, lng]);
+  }
+  fitMapBounds();
+}
+
+function updateRiderPin(lat, lng) {
+  const map = ensureMap();
+  if (!map || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  const icon = L.divIcon({ className: '', html: '<div class="map-pin">🛵</div>', iconSize: [30, 30], iconAnchor: [15, 15] });
+  if (!state.riderMarker) {
+    state.riderMarker = L.marker([lat, lng], { icon }).addTo(map).bindTooltip('Rider');
+  } else {
+    state.riderMarker.setLatLng([lat, lng]);
+  }
+  state.trailCoords.push([lat, lng]);
+  if (!state.trailLine) {
+    state.trailLine = L.polyline(state.trailCoords, { color: '#22c55e', weight: 3, opacity: 0.75 }).addTo(map);
+  } else {
+    state.trailLine.setLatLngs(state.trailCoords);
+  }
+  document.getElementById('hud-rider-coords').textContent = `Rider: ${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+
+  if (state.dropLatLng) {
+    const pts = [[lat, lng], state.dropLatLng];
+    if (!state.routeLine) {
+      state.routeLine = L.polyline(pts, { color: '#ff4d4f', weight: 2, dashArray: '6 6', opacity: 0.85 }).addTo(map);
+    } else {
+      state.routeLine.setLatLngs(pts);
+    }
+    const km = haversineKm(lat, lng, state.dropLatLng[0], state.dropLatLng[1]);
+    document.getElementById('hud-distance').textContent = `Distance: ${km.toFixed(2)} km`;
+  }
+  fitMapBounds();
+}
+
+function fitMapBounds() {
+  if (!state.map) return;
+  const pts = [];
+  if (state.riderMarker) pts.push(state.riderMarker.getLatLng());
+  if (state.dropMarker) pts.push(state.dropMarker.getLatLng());
+  if (pts.length === 2) {
+    state.map.fitBounds(L.latLngBounds(pts).pad(0.35), { maxZoom: 16 });
+  } else if (pts.length === 1) {
+    state.map.setView(pts[0], 14);
+  }
+}
+
+function resetMapTrail() {
+  state.trailCoords = [];
+  if (state.trailLine && state.map) {
+    state.map.removeLayer(state.trailLine);
+    state.trailLine = null;
+  }
+  if (state.routeLine && state.map) {
+    state.map.removeLayer(state.routeLine);
+    state.routeLine = null;
+  }
+  if (state.riderMarker && state.map) {
+    state.map.removeLayer(state.riderMarker);
+    state.riderMarker = null;
+  }
+  document.getElementById('hud-rider-coords').textContent = 'Rider: waiting for ping…';
+  document.getElementById('hud-distance').textContent = 'Distance: —';
+}
 
 function toast(msg, type = 'ok') {
   const el = document.createElement('div');
@@ -246,6 +347,16 @@ function connectSse(orderId) {
     toast('Order ID and sign-in required for SSE', 'err');
     return;
   }
+  resetMapTrail();
+  ensureMap();
+  api(`/api/orders/${orderId}`)
+    .then((order) => {
+      if (order?.drop_lat != null && order?.drop_lng != null) {
+        updateDropPin(Number(order.drop_lat), Number(order.drop_lng));
+      }
+    })
+    .catch(() => {});
+
   const tag = document.getElementById('sse-status');
   const es = new EventSource(`/api/orders/${orderId}/track?token=${encodeURIComponent(state.token)}`);
   state.sse = es;
@@ -253,6 +364,7 @@ function connectSse(orderId) {
   es.onopen = () => {
     tag.textContent = 'LIVE';
     tag.className = 'tag live';
+    setTimeout(() => state.map?.invalidateSize(), 100);
   };
   es.onerror = () => {
     tag.textContent = 'Error / Closed';
@@ -271,7 +383,9 @@ function connectSse(orderId) {
     appendLog('eta', data);
   });
   es.addEventListener('location', (e) => {
-    appendLog('location', JSON.parse(e.data));
+    const data = JSON.parse(e.data);
+    updateRiderPin(Number(data.lat), Number(data.lng));
+    appendLog('location', data);
   });
 }
 
@@ -432,5 +546,6 @@ document.getElementById('support-form').addEventListener('submit', async (e) => 
 });
 
 renderSession();
+ensureMap();
 checkHealth();
 setInterval(checkHealth, 15_000);
