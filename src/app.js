@@ -1,9 +1,11 @@
 import express from 'express';
+import swaggerUi from 'swagger-ui-express';
 import { pool } from './config/db.js';
 import { env } from './config/env.js';
 import { redis } from './config/redis.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
+import { buildOpenApiSpec } from './docs/openapi.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import evalRoutes from './modules/eval/eval.routes.js';
 import ordersRoutes from './modules/orders/orders.routes.js';
@@ -39,6 +41,9 @@ export function createApp(options = {}) {
   });
 
   // Exempt /health, /docs, /api/eval/actors, /api/payments/webhook
+  const openApiSpec = buildOpenApiSpec();
+  app.get('/docs/openapi.json', (_req, res) => res.json(openApiSpec));
+  app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
   app.use('/api/eval', evalRoutes);
   app.use('/api/payments', paymentsRoutes);
 
