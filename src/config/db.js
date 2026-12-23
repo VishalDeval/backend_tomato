@@ -5,7 +5,11 @@ const { Pool } = pg;
 
 export const pool = new Pool({
   connectionString: env.databaseUrl,
-  max: 20,
+  max: env.isProd ? 15 : 20,
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 5_000,
+  statement_timeout: 15_000,
+  ssl: env.databaseSsl ? { rejectUnauthorized: false } : false,
 });
 
 export function query(text, params) {

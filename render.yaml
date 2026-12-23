@@ -1,0 +1,55 @@
+services:
+  - type: web
+    name: tomato-api
+    runtime: node
+    plan: starter
+    buildCommand: npm ci --omit=dev --legacy-peer-deps
+    startCommand: npm run migrate && npm start
+    healthCheckPath: /ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL
+        value: "true"
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PAYMENT_WEBHOOK_SECRET
+        sync: false
+      - key: ENABLE_EVAL
+        value: "true"
+      - key: LLM_API_KEY
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: RUN_WORKER_IN_PROCESS
+        value: "false"
+
+  - type: worker
+    name: tomato-worker
+    runtime: node
+    plan: starter
+    buildCommand: npm ci --omit=dev --legacy-peer-deps
+    startCommand: npm run worker
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL
+        value: "true"
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: PAYMENT_WEBHOOK_SECRET
+        sync: false
+      - key: ENABLE_EVAL
+        value: "true"

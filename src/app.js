@@ -1,8 +1,12 @@
+import crypto from 'node:crypto';
 import express from 'express';
+import helmet from 'helmet';
+import cors from 'cors';
 import swaggerUi from 'swagger-ui-express';
 import { pool } from './config/db.js';
 import { env } from './config/env.js';
 import { redis } from './config/redis.js';
+import { logger } from './config/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
 import { buildOpenApiSpec } from './docs/openapi.js';
@@ -16,15 +20,51 @@ import { supportRouter, opsRouter } from './modules/support/support.routes.js';
 export function createApp(options = {}) {
   const app = express();
 
+  app.set('trust proxy', env.trustProxy);
+  app.use(helmet({ contentSecurityPolicy: false }));
+
+  const corsOrigins =
+    env.corsOrigin === '*'
+      ? true
+      : env.corsOrigin.split(',').map((s) => s.trim()).filter(Boolean);
+  app.use(cors({ origin: corsOrigins, credentials: true }));
+
+  // Request ID + structured pino access log (never logs bodies or auth headers)
+  app.use((req, res, next) => {
+    const reqId = req.headers['x-request-id'] || crypto.randomUUID();
+    req.id = String(reqId);
+    res.setHeader('X-Request-Id', req.id);
+    const start = Date.now();
+    res.on('finish', () => {
+      logger.info(
+        {
+          reqId: req.id,
+          method: req.method,
+          path: req.path,
+          status: res.statusCode,
+          ms: Date.now() - start,
+        },
+        'http_request'
+      );
+    });
+    next();
+  });
+
   const defaultLimit = options.rateLimitDefault ?? env.rateLimitDefault;
   const ordersLimit = options.rateLimitOrders ?? env.rateLimitOrders;
   const locationLimit = options.rateLimitLocation ?? env.rateLimitLocation;
 
   // Webhook needs raw body before express.json()
-  app.use('/api/payments/webhook', express.raw({ type: '*/*' }));
-  app.use(express.json());
+  app.use('/api/payments/webhook', express.raw({ type: '*/*', limit: '1mb' }));
+  app.use(express.json({ limit: '1mb' }));
 
-  app.get('/health', async (_req, res) => {
+  // Liveness: process is up
+  app.get('/health', (_req, res) => {
+    res.status(200).json({ status: 'ok', uptime: Math.floor(process.uptime()) });
+  });
+
+  // Readiness: checks PostgreSQL and Redis
+  app.get('/ready', async (_req, res) => {
     try {
       await pool.query('SELECT 1');
       await redis.ping();
@@ -33,7 +73,7 @@ export function createApp(options = {}) {
       res.status(503).json({
         error: {
           code: 'SERVICE_UNAVAILABLE',
-          message: 'Health check failed',
+          message: 'Readiness check failed',
           details: { reason: err.message },
         },
       });
@@ -43,7 +83,7 @@ export function createApp(options = {}) {
   // Static production frontend
   app.use(express.static('public'));
 
-  // Exempt /health, /docs, /api/eval/actors, /api/payments/webhook
+  // Exempt /health, /ready, /docs, /api/eval/actors, /api/payments/webhook
   const openApiSpec = buildOpenApiSpec();
   app.get('/docs/openapi.json', (_req, res) => res.json(openApiSpec));
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));

@@ -1,8 +1,11 @@
 node_modules/
 .env
+.env.local
 .DS_Store
-coverage/
+logs/
 *.log
+coverage/
+dist/
 
 # Internal development files
 AGENTS.md

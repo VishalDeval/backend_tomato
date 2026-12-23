@@ -10,3 +10,13 @@
 | 4 | `src/modules/tracking/tracking.routes.js` | `setInterval` every 15s. | Info | SSE keep-alive heartbeat only; cleared on socket close. Safe. |
 | 5 | `src/modules/support/support.service.js` | `setTimeout` 5s. | Info | `AbortController` timeout for outbound Gemini fetch. Safe. |
 | 6 | Entire `src/` | Checked for `console.log`, SQLite, disk uploads, `fs.writeFile`. | Info | None found. Logging uses `pino`. |
+
+## Step 2 — Production Hardening
+
+- **Config (`src/config/env.js`)**: Added `zod` validation; refuses to boot in `production` if `DATABASE_URL`, `REDIS_URL`, or strong `JWT_SECRET` (>= 16 chars, non-default) are missing.
+- **PostgreSQL (`src/config/db.js`)**: Enabled SSL for managed hosts, pool cap (`15` prod / `20` dev), `idleTimeoutMillis: 30s`, `connectionTimeoutMillis: 5s`, `statement_timeout: 15s`.
+- **Redis & BullMQ (`src/config/redis.js`, `src/modules/dispatch/dispatch.queue.js`)**: Added reconnect `retryStrategy`, `attempts: 3`, exponential backoff, and bounded `removeOnComplete`/`removeOnFail`.
+- **Express (`src/app.js`)**: Added `helmet`, `cors` allow-list via `CORS_ORIGIN`, `trust proxy`, `1mb` JSON limit, `X-Request-Id` + structured `pino` request logs, liveness `GET /health`, and readiness `GET /ready`.
+- **SSE (`src/modules/tracking/tracking.routes.js`)**: Added `X-Accel-Buffering: no` and `Cache-Control: no-cache, no-transform` for proxies.
+- **Worker (`src/worker.js`)**: Added Redis distributed lock (`SET lock:sweeper <id> NX PX 9000`) around the 10s sweep tick so multiple worker replicas are safe.
+- **Deploy files**: Added `Dockerfile` (multi-stage, non-root), `.dockerignore`, `Procfile`, and `render.yaml` (`web` + `worker` + `release` migrate). Updated `.env.example`.

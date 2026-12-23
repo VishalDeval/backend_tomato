@@ -6,8 +6,10 @@ export const DISPATCH_QUEUE_NAME = 'dispatch';
 export const dispatchQueue = new Queue(DISPATCH_QUEUE_NAME, {
   connection: createRedisClient('dispatch-queue'),
   defaultJobOptions: {
-    removeOnComplete: true,
-    removeOnFail: 200,
+    attempts: 3,
+    backoff: { type: 'exponential', delay: 1000 },
+    removeOnComplete: { count: 1000, age: 3600 },
+    removeOnFail: { count: 500, age: 86400 },
   },
 });
 
