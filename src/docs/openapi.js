@@ -112,6 +112,25 @@ registry.registerPath({
   responses: { 201: { description: 'Created actors and tokens' } },
 });
 
+registry.registerPath({
+  method: 'get', path: '/ready', summary: 'Check database and queue readiness',
+  responses: { 200: { description: 'Ready' }, 503: { description: 'Unavailable' } },
+});
+
+registry.registerPath({
+  method: 'post', path: '/api/eval/pay', summary: 'Simulate payment for your own order in evaluation mode',
+  security: [{ [bearerAuth.name]: [] }],
+  request: { body: { content: { 'application/json': { schema: z.object({ order_id: z.string().uuid() }) } } } },
+  responses: { 200: { description: 'Payment confirmed' } },
+});
+
+registry.registerPath({
+  method: 'get', path: '/api/orders', summary: 'List orders visible to the current account',
+  security: [{ [bearerAuth.name]: [] }],
+  request: { query: z.object({ limit: z.number().int().positive().optional() }) },
+  responses: { 200: { description: 'Recent orders' } },
+});
+
 // Orders
 registry.registerPath({
   method: 'post',

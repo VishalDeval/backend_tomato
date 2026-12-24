@@ -205,11 +205,26 @@ function toast(msg, type = 'ok') {
 }
 
 function setSession(user, token) {
+  if (user.id !== state.user?.id) {
+    document.getElementById('btn-track-stop').click();
+    document.getElementById('support-answer').textContent = '';
+    document.getElementById('sse-log').replaceChildren();
+    document.getElementById('offers-list').replaceChildren();
+    document.getElementById('rest-orders-list').replaceChildren();
+    for (const id of ['track-status', 'track-payment', 'track-eta']) {
+      document.getElementById(id).textContent = '—';
+    }
+    updateStepper(null);
+    resetMapTrail();
+  }
   state.user = user;
   state.token = token;
   localStorage.setItem('tomato_user', JSON.stringify(user));
   localStorage.setItem('tomato_token', token);
   renderSession();
+  const orderId = document.getElementById('track-order-id').value.trim();
+  if (user.role === 'customer' && user.id === state.demoActors?.customers[0]?.id && orderId) connectSse(orderId);
+  if (user.role === 'restaurant') refreshRestaurantOrders();
 }
 
 function renderSession() {
@@ -220,6 +235,9 @@ function renderSession() {
   } else {
     badge.textContent = 'Not signed in';
     badge.className = 'badge';
+  }
+  for (const id of ['btn-pay-order', 'btn-cancel-order']) {
+    document.getElementById(id).classList.toggle('hidden', state.user?.role !== 'customer');
   }
   const demoBar = document.getElementById('demo-actors-bar');
   demoBar.classList.toggle('hidden', !state.demoActors);
@@ -375,23 +393,30 @@ document.getElementById('order-item-price').addEventListener('input', updateTota
 // Place Order
 document.getElementById('order-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const submit = e.currentTarget.querySelector('button[type="submit"]');
+  if (submit.disabled) return;
+  submit.disabled = true;
   try {
-    const order = await api('/api/orders', {
-      method: 'POST',
-      headers: { 'Idempotency-Key': `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
-      body: {
-        restaurant_id: document.getElementById('order-restaurant-id').value.trim(),
-        items: [{
-          name: document.getElementById('order-item-name').value.trim(),
-          qty: Number(document.getElementById('order-item-qty').value),
-          price: Number(document.getElementById('order-item-price').value),
-        }],
-        drop: {
-          lat: Number(document.getElementById('order-drop-lat').value),
-          lng: Number(document.getElementById('order-drop-lng').value),
-        },
+    const body = {
+      restaurant_id: document.getElementById('order-restaurant-id').value.trim(),
+      items: [{
+        name: document.getElementById('order-item-name').value.trim(),
+        qty: Number(document.getElementById('order-item-qty').value),
+        price: Number(document.getElementById('order-item-price').value),
+      }],
+      drop: {
+        lat: Number(document.getElementById('order-drop-lat').value),
+        lng: Number(document.getElementById('order-drop-lng').value),
       },
+    };
+    const fingerprint = JSON.stringify([state.user?.id, body]);
+    if (state.pendingOrder?.fingerprint !== fingerprint) {
+      state.pendingOrder = { fingerprint, key: crypto.randomUUID() };
+    }
+    const order = await api('/api/orders', {
+      method: 'POST', body, headers: { 'Idempotency-Key': state.pendingOrder.key },
     });
+    state.pendingOrder = null;
     document.getElementById('track-order-id').value = order.id;
     document.getElementById('rest-order-id').value = order.id;
     document.getElementById('rider-order-id').value = order.id;
@@ -400,6 +425,8 @@ document.getElementById('order-form').addEventListener('submit', async (e) => {
     connectSse(order.id);
   } catch (err) {
     toast(err.message, 'err');
+  } finally {
+    submit.disabled = false;
   }
 });
 
@@ -499,6 +526,21 @@ function connectSse(orderId) {
   });
 }
 
+document.getElementById('btn-cancel-order').addEventListener('click', async () => {
+  const id = document.getElementById('track-order-id').value.trim();
+  if (!id) return toast('Enter an Order ID first', 'err');
+  if (!window.confirm('Cancel this order?')) return;
+  try {
+    const order = await api(`/api/orders/${encodeURIComponent(id)}/status`, {
+      method: 'POST', body: { status: 'CANCELLED' },
+    });
+    toast(`Order ${order.id.slice(0, 8)} cancelled`);
+    connectSse(order.id);
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+});
+
 document.getElementById('btn-pay-order').addEventListener('click', async () => {
   const orderId = document.getElementById('track-order-id').value.trim();
   if (!orderId) return toast('Enter an Order ID first', 'err');
@@ -507,7 +549,7 @@ document.getElementById('btn-pay-order').addEventListener('click', async () => {
       method: 'POST',
       body: { order_id: orderId },
     });
-    document.getElementById('track-payment').textContent = res.payment_status || 'PAID';
+    document.getElementById('track-payment').textContent = res.payment_status;
     toast('Order paid! Restaurant can now accept it.');
   } catch (err) {
     toast(err.message, 'err');
@@ -556,7 +598,13 @@ async function refreshRestaurantOrders() {
           : o.status === 'PLACED' && o.payment_status === 'UNPAID'
           ? ' (awaiting payment)'
           : '';
-      meta.innerHTML = `<div class="order-row-items">${itemsText || 'Order'} — ₹${(o.total / 100).toFixed(2)}</div><div class="order-row-sub">${o.id.slice(0, 8)} • ${o.status} • ${o.payment_status}${statusNote}</div>`;
+      const items = document.createElement('div');
+      items.className = 'order-row-items';
+      items.textContent = `${itemsText || 'Order'} — ₹${(o.total / 100).toFixed(2)}`;
+      const details = document.createElement('div');
+      details.className = 'order-row-sub';
+      details.textContent = `${o.id.slice(0, 8)} • ${o.status} • ${o.payment_status}${statusNote}`;
+      meta.append(items, details);
 
       const actions = document.createElement('div');
       actions.className = 'order-row-actions';
@@ -575,9 +623,10 @@ async function refreshRestaurantOrders() {
         };
         return b;
       };
-      if (o.status === 'PLACED') actions.appendChild(makeBtn('Accept', 'ACCEPTED', 'btn-primary'));
-      if (o.status === 'ACCEPTED') actions.appendChild(makeBtn('Mark Ready', 'READY', 'btn-success'));
-      if (o.status === 'PLACED' || o.status === 'ACCEPTED') {
+      const kitchen = state.user.role === 'restaurant';
+      if (kitchen && o.status === 'PLACED' && o.payment_status === 'PAID') actions.appendChild(makeBtn('Accept', 'ACCEPTED', 'btn-primary'));
+      if (kitchen && o.status === 'ACCEPTED') actions.appendChild(makeBtn('Mark Ready', 'READY', 'btn-success'));
+      if (o.status === 'ACCEPTED' || o.status === (kitchen ? 'PLACED' : 'READY')) {
         actions.appendChild(makeBtn('Cancel', 'CANCELLED', 'btn-danger'));
       }
       row.append(meta, actions);

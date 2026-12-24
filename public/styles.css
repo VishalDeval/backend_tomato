@@ -163,7 +163,8 @@ input, select {
 }
 input:focus, select:focus { border-color: var(--primary); }
 
-.inline-form { display: flex; gap: 8px; }
+.inline-form { display: flex; flex-wrap: wrap; gap: 8px; }
+.inline-form input { flex: 1 1 100%; }
 .form-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; }
 .btn-group { display: flex; flex-wrap: wrap; gap: 8px; }
 
