@@ -26,7 +26,7 @@ describe('Phase 3: Payment webhook', () => {
       .send({
         riders: 0,
         restaurants: 1,
-        customers: 1,
+        customers: 2,
         near: { lat: 28.98, lng: 77.70 },
       });
     actors = res.body;
@@ -130,5 +130,13 @@ describe('Phase 3: Payment webhook', () => {
       .send({ status: 'ACCEPTED' });
     expect(accept.status).toBe(200);
     expect(accept.body.status).toBe('ACCEPTED');
+  });
+
+  it('restricts demo payment to the customer who owns the order', async () => {
+    const pay = () => request(app).post('/api/eval/pay').send({ order_id: orderId });
+    await pay().expect(401);
+    await pay().set('Authorization', `Bearer ${actors.restaurants[0].token}`).expect(403);
+    await pay().set('Authorization', `Bearer ${actors.customers[1].token}`).expect(404);
+    await pay().set('Authorization', `Bearer ${actors.customers[0].token}`).expect(200);
   });
 });

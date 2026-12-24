@@ -6,9 +6,10 @@ import { env } from '../../config/env.js';
 import { withTx } from '../../config/db.js';
 import { AppError } from '../../middleware/errors.js';
 import { validate } from '../../middleware/validate.js';
-import { signToken } from '../../middleware/auth.js';
+import { requireRole } from '../../middleware/roles.js';
+import { signToken, requireAuth } from '../../middleware/auth.js';
 import { pool } from '../../config/db.js';
-import { processPaymentWebhook } from '../payments/payments.service.js';
+import { receiveWebhook } from '../payments/payments.routes.js';
 
 const router = Router();
 
@@ -93,22 +94,26 @@ const evalPaySchema = z.object({
   order_id: z.string().uuid(),
 });
 
-router.post('/pay', validate(evalPaySchema), async (req, res, next) => {
+router.post('/pay', requireAuth, requireRole('customer'), validate(evalPaySchema), async (req, res, next) => {
   try {
     if (!env.enableEval) {
       throw new AppError(403, 'EVAL_DISABLED', 'Eval endpoint is disabled');
     }
-    const { rows } = await pool.query('SELECT id, total FROM orders WHERE id = $1', [req.body.order_id]);
+    const { rows } = await pool.query('SELECT id, total FROM orders WHERE id = $1 AND customer_id = $2', [req.body.order_id, req.user.id]);
     if (rows.length === 0) {
       throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
     }
     const order = rows[0];
-    const result = await processPaymentWebhook({
-      id: `evt_demo_${order.id}_${Date.now()}`,
+    const raw = Buffer.from(JSON.stringify({
+      id: `evt_demo_${order.id}`,
       type: 'payment.succeeded',
       data: { order_id: order.id, amount: order.total },
-    });
-    res.status(200).json(result);
+    }));
+    const t = Math.floor(Date.now() / 1000);
+    const signature = crypto.createHmac('sha256', env.paymentWebhookSecret)
+      .update(`${t}.`).update(raw).digest('hex');
+    const result = await receiveWebhook(raw, `t=${t},v1=${signature}`);
+    res.status(200).json({ ...result, payment_status: 'PAID' });
   } catch (err) {
     next(err);
   }

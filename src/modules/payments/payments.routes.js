@@ -15,30 +15,31 @@ const webhookSchema = z.object({
   }),
 });
 
+export async function receiveWebhook(rawBody, sigHeader) {
+  if (!Buffer.isBuffer(rawBody) || !verifyWebhookSignature(rawBody, sigHeader, env.paymentWebhookSecret)) {
+    throw new AppError(401, 'INVALID_SIGNATURE', 'Invalid or expired webhook signature');
+  }
+
+  let json;
+  try {
+    json = JSON.parse(rawBody.toString('utf8'));
+  } catch {
+    throw new AppError(400, 'INVALID_JSON', 'Malformed webhook JSON payload');
+  }
+
+  const parsed = webhookSchema.safeParse(json);
+  if (!parsed.success) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid webhook payload', {
+      issues: parsed.error.issues,
+    });
+  }
+
+  return processPaymentWebhook(parsed.data);
+}
+
 router.post('/webhook', async (req, res, next) => {
   try {
-    const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body || '');
-    const sigHeader = req.headers['x-signature'];
-
-    if (!verifyWebhookSignature(rawBody, sigHeader, env.paymentWebhookSecret)) {
-      throw new AppError(401, 'INVALID_SIGNATURE', 'Invalid or expired webhook signature');
-    }
-
-    let json;
-    try {
-      json = JSON.parse(rawBody);
-    } catch {
-      throw new AppError(400, 'INVALID_JSON', 'Malformed webhook JSON payload');
-    }
-
-    const parsed = webhookSchema.safeParse(json);
-    if (!parsed.success) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Invalid webhook payload', {
-        issues: parsed.error.issues,
-      });
-    }
-
-    const result = await processPaymentWebhook(parsed.data);
+    const result = await receiveWebhook(req.body, req.headers['x-signature']);
     res.status(200).json(result);
   } catch (err) {
     next(err);

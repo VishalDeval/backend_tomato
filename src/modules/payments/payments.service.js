@@ -1,3 +1,4 @@
+import { publishOrderStateAndEta } from '../tracking/tracking.service.js';
 import crypto from 'node:crypto';
 import { withTx } from '../../config/db.js';
 import { AppError } from '../../middleware/errors.js';
@@ -20,7 +21,7 @@ export function verifyWebhookSignature(rawBody, header, secret) {
 
   const expected = crypto
     .createHmac('sha256', secret)
-    .update(`${t}.${rawBody}`)
+    .update(`${t}.`).update(rawBody)
     .digest('hex');
 
   const a = Buffer.from(expected, 'utf8');
@@ -35,7 +36,7 @@ export async function processPaymentWebhook({ id, type, data }) {
 
   const { order_id: orderId, amount } = data;
 
-  return withTx(async (client) => {
+  const result = await withTx(async (client) => {
     const { rows: orderRows } = await client.query(
       'SELECT id, total, status, payment_status FROM orders WHERE id = $1 FOR UPDATE',
       [orderId]
@@ -44,6 +45,12 @@ export async function processPaymentWebhook({ id, type, data }) {
       throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
     }
     const order = orderRows[0];
+
+    if (amount !== order.total) {
+      const duplicate = await client.query('SELECT 1 FROM payment_events WHERE event_id = $1', [id]);
+      if (duplicate.rowCount) return { duplicate: true };
+      throw new AppError(422, 'AMOUNT_MISMATCH', 'Payment amount does not match order total');
+    }
 
     const inserted = await client.query(
       `INSERT INTO payment_events (event_id, order_id, amount)
@@ -57,13 +64,7 @@ export async function processPaymentWebhook({ id, type, data }) {
       return { duplicate: true };
     }
 
-    if (amount !== order.total) {
-      throw new AppError(
-        422,
-        'AMOUNT_MISMATCH',
-        `Payment amount ${amount} does not match order total ${order.total}`
-      );
-    }
+    if (order.payment_status === 'PAID') return { duplicate: true };
 
     await client.query(
       `UPDATE orders SET payment_status = 'PAID', updated_at = now() WHERE id = $1`,
@@ -78,4 +79,6 @@ export async function processPaymentWebhook({ id, type, data }) {
 
     return { ok: true, order_id: orderId, payment_status: 'PAID' };
   });
+  if (result.ok) await publishOrderStateAndEta(orderId);
+  return result;
 }
