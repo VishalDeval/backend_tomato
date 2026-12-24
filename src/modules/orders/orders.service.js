@@ -2,9 +2,9 @@ import crypto from 'node:crypto';
 import { pool, withTx } from '../../config/db.js';
 import { AppError } from '../../middleware/errors.js';
 import { assertOrderOwnership, validateTransition } from './transitions.js';
-import { enqueueDispatch } from '../dispatch/dispatch.queue.js';
-import { dispatchWaitingOrders } from '../dispatch/dispatch.service.js';
-import { publishOrderStateAndEta } from '../tracking/tracking.service.js';
+import { enqueueDispatch, enqueueWaitingSweep } from '../dispatch/dispatch.queue.js';
+import { planRoutes } from '../dispatch/routes.js';
+import { riderAssignments, publishOrderStateAndEta } from '../tracking/tracking.service.js';
 
 export function formatOrder(row) {
   const base = {
@@ -105,13 +105,14 @@ export async function getOrderById(orderId, user) {
 }
 
 export async function listActiveDeliveries(riderId) {
-  const { rows } = await pool.query(
-    `SELECT * FROM orders
-     WHERE rider_id = $1 AND status IN ('READY', 'PICKED_UP')
-     ORDER BY created_at, id`,
-    [riderId]
-  );
-  return rows.map(formatOrder);
+  const rows = await riderAssignments(riderId);
+  const routes = planRoutes(rows);
+  return rows.map(row => {
+    const route = routes.get(row.id);
+    const order = formatOrder(row);
+    if (route) order.route = { stops: route.stops, stop: route.stop };
+    return order;
+  });
 }
 
 export async function listOrdersForUser(user, { limit = 50 } = {}) {
@@ -194,8 +195,8 @@ export async function transitionOrderStatus({ orderId, toStatus, actor }) {
   if (toStatus === 'READY') {
     await enqueueDispatch(result.order.id, 0);
   }
-  if (result.freedRider) {
-    await dispatchWaitingOrders();
+  if (result.freedRider || toStatus === 'CANCELLED') {
+    await enqueueWaitingSweep();
   }
 
   return result;

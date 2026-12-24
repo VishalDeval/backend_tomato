@@ -1,13 +1,15 @@
 import { Worker } from 'bullmq';
 import { createRedisClient, redis } from '../../config/redis.js';
 import { logger } from '../../config/logger.js';
-import { DISPATCH_QUEUE_NAME } from './dispatch.queue.js';
-import { dispatchOrder, expireOffer } from './dispatch.service.js';
+import { DISPATCH_QUEUE_NAME, enqueueDispatch } from './dispatch.queue.js';
+import { dispatchOrder, dispatchWaitingOrders, expireOffer } from './dispatch.service.js';
 
 export function startDispatchWorker() {
   const worker = new Worker(
     DISPATCH_QUEUE_NAME,
     async (job) => {
+      if (job.name === 'sweep') return dispatchWaitingOrders();
+      if (job.name === 'retry') return enqueueDispatch(job.data.orderId);
       if (job.name === 'dispatch') {
         return dispatchOrder(job.data.orderId);
       }

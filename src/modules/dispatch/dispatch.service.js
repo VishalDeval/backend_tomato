@@ -54,15 +54,19 @@ export async function acceptOffer({ riderId, offerId }) {
     if (offer.status !== 'PENDING') {
       throw new AppError(409, 'OFFER_CONFLICT', `Offer is already ${offer.status}`);
     }
-    if (new Date(offer.expires_at).getTime() <= Date.now()) {
-      throw new AppError(409, 'OFFER_CONFLICT', 'Offer has expired');
-    }
     if (order.status !== 'READY' || order.rider_id !== null) {
       throw new AppError(409, 'OFFER_CONFLICT', 'Order is no longer available for assignment');
     }
     if (rider.active_orders >= rider.capacity) {
       throw new AppError(409, 'OFFER_CONFLICT', 'Rider is at full capacity');
     }
+
+    const claimed = await client.query(
+      `UPDATE offers SET status = 'ACCEPTED'
+       WHERE id = $1 AND status = 'PENDING' AND expires_at > clock_timestamp()`,
+      [offer.id]
+    );
+    if (!claimed.rowCount) throw new AppError(409, 'OFFER_CONFLICT', 'Offer has expired');
 
     await client.query(
       'UPDATE orders SET rider_id = $1, updated_at = now() WHERE id = $2',
@@ -71,10 +75,6 @@ export async function acceptOffer({ riderId, offerId }) {
     await client.query(
       'UPDATE riders SET active_orders = active_orders + 1 WHERE user_id = $1',
       [riderId]
-    );
-    await client.query(
-      `UPDATE offers SET status = 'ACCEPTED' WHERE id = $1`,
-      [offer.id]
     );
     await client.query(
       `INSERT INTO order_events (order_id, from_status, to_status, actor_id, meta)
@@ -115,6 +115,40 @@ export async function dispatchOrder(orderId) {
     return { requeued: 'no_nearby_riders' };
   }
 
+  // A snapshot avoids probing every full rider with a separate transaction.
+  // Capacity is always rechecked under the rider lock before reserving a slot.
+  const { rows: available } = await pool.query(
+    `SELECT r.user_id, r.capacity - r.active_orders - COUNT(f.id)::int AS slots
+     FROM riders r LEFT JOIN offers f ON f.rider_id = r.user_id
+       AND f.status = 'PENDING' AND f.expires_at > now()
+     WHERE r.user_id = ANY($1::uuid[]) AND r.active_orders < r.capacity
+     GROUP BY r.user_id HAVING r.active_orders + COUNT(f.id) < r.capacity`,
+    [nearby.map(r => r.riderId)]
+  );
+  const slots = available.reduce((sum, r) => sum + r.slots, 0);
+  if (!slots) {
+    await enqueueDispatch(orderId, 3000);
+    return { requeued: 'no_free_riders' };
+  }
+
+  // Under a surge, reserve this restaurant's available slots for the oldest
+  // waiting orders. The worker still selects riders by distance for each order.
+  const { rows: waiting } = await pool.query(
+    `SELECT o.id FROM orders o
+     WHERE o.restaurant_id = $1 AND o.status = 'READY' AND o.rider_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id = o.id
+         AND f.status = 'PENDING' AND f.expires_at > now())
+     ORDER BY o.updated_at, o.id LIMIT $2`,
+    [orderInfo.restaurant_id, slots + 1]
+  );
+  const surge = waiting.length > slots;
+  if (surge && !waiting.slice(0, slots).some(row => row.id === orderId)) {
+    await enqueueDispatch(waiting[0].id);
+    await enqueueDispatch(orderId, 1500);
+    return { requeued: 'surge_priority' };
+  }
+  const eligible = new Set(available.map(r => r.user_id));
+
   const { rows: prevOffers } = await pool.query(
     `SELECT rider_id, COUNT(*)::int AS attempts FROM offers
      WHERE order_id = $1 AND status IN ('EXPIRED', 'PENDING') GROUP BY rider_id`,
@@ -123,7 +157,7 @@ export async function dispatchOrder(orderId) {
   // Start a new pass after everyone has missed an offer. Stable sorting keeps
   // GEO distance order within each pass and lets busy candidates be skipped.
   const attempts = new Map(prevOffers.map(r => [r.rider_id, r.attempts]));
-  const candidates = nearby.sort((a, b) =>
+  const candidates = nearby.filter(r => eligible.has(r.riderId)).sort((a, b) =>
     (attempts.get(a.riderId) ?? 0) - (attempts.get(b.riderId) ?? 0)
   );
 
@@ -184,7 +218,7 @@ export async function dispatchOrder(orderId) {
       await client.query(
         `INSERT INTO order_events (order_id, from_status, to_status, actor_id, meta)
          VALUES ($1, 'READY', 'READY', NULL, $2::jsonb)`,
-        [orderId, JSON.stringify({ event: 'OFFER_CREATED', offer_id: offer.id, rider_id: candidate.riderId })]
+        [orderId, JSON.stringify({ event: 'OFFER_CREATED', surge, offer_id: offer.id, rider_id: candidate.riderId })]
       );
 
       return { offer };
@@ -242,7 +276,7 @@ export async function dispatchWaitingOrders() {
        AND NOT EXISTS (
          SELECT 1 FROM offers f
          WHERE f.order_id = o.id AND f.status = 'PENDING' AND f.expires_at > now()
-       )`
+       ) ORDER BY o.updated_at, o.id`
   );
   for (const row of rows) {
     await enqueueDispatch(row.id, 0);

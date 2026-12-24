@@ -92,6 +92,7 @@ describe('Phase 5: Dispatch and concurrency', () => {
       .set('Authorization', `Bearer ${riders[0].token}`);
     expect(offersRes.status).toBe(200);
     expect(offersRes.body.offers).toHaveLength(1);
+    expect(Object.keys(offersRes.body.offers[0]).sort()).toEqual(['offer_id', 'order_id']);
     const offerId = offersRes.body.offers[0].offer_id;
 
     const results = await Promise.all(
@@ -133,12 +134,17 @@ describe('Phase 5: Dispatch and concurrency', () => {
       );
     }
 
+    // Even when the newest job runs first, protect the two oldest waiting orders.
+    expect(await dispatchOrder(orderIds.at(-1))).toEqual({ requeued: 'surge_priority' });
     await Promise.all(orderIds.map((id) => dispatchOrder(id)));
+    // SKIP LOCKED can defer one job until the rider reservation commits.
+    await dispatchOrder(orderIds[0]);
+    await dispatchOrder(orderIds[1]);
 
     const offersRes = await request(app)
       .get(`/api/riders/${riders[0].id}/offers`)
       .set('Authorization', `Bearer ${riders[0].token}`);
-    expect(offersRes.body.offers.length).toBeLessThanOrEqual(2);
+    expect(offersRes.body.offers.map(o => o.order_id).sort()).toEqual(orderIds.slice(0, 2).sort());
 
     // Accept the 2 offers
     for (const off of offersRes.body.offers) {
@@ -175,7 +181,10 @@ describe('Phase 5: Dispatch and concurrency', () => {
       await request(app).post(`/api/riders/${rider.id}/offers/${offered}/accept`).set('Authorization', auth).expect(200);
       ids.push(id);
     }
-    const { body: { location } } = await list(rider).expect(200);
+    const { body: { location, orders } } = await list(rider).expect(200);
+    expect(orders.map(o => o.route.stop).sort()).toEqual([1, 2]);
+    expect(orders[0].route.stops).toEqual(orders[1].route.stops);
+    expect([...orders[0].route.stops].sort()).toEqual([...ids].sort());
     expect(location.lat).toBeCloseTo(near.lat, 4);
     expect(location.lng).toBeCloseTo(near.lng, 4);
     const active = async () => (await list(rider).expect(200)).body.orders.map(o => [o.id, o.status]);
@@ -187,6 +196,7 @@ describe('Phase 5: Dispatch and concurrency', () => {
     await change(ids[1], 'PICKED_UP');
     await change(ids[1], 'DELIVERED');
     expect(await active()).toEqual([[ids[0], 'PICKED_UP']]);
+    expect((await list(rider)).body.orders[0].route).toBeUndefined();
     await change(ids[0], 'DELIVERED');
     expect(await active()).toEqual([]);
   });

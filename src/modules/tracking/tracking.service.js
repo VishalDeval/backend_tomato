@@ -1,42 +1,29 @@
+import { haversineKm, planRoutes } from '../dispatch/routes.js';
+export { haversineKm };
 import { pool } from '../../config/db.js';
 import { redis } from '../../config/redis.js';
 import { getRiderLocation } from '../riders/riders.service.js';
 
 const SPEED_KMH = 20;
 
-export function haversineKm(lat1, lng1, lat2, lng2) {
-  const toRad = (deg) => (deg * Math.PI) / 180;
-  const R = 6371;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 function travelSeconds(lat1, lng1, lat2, lng2) {
   const km = haversineKm(lat1, lng1, lat2, lng2);
   return Math.round((km / SPEED_KMH) * 3600);
 }
 
-export function computeOrderEtaSeconds(order, restaurant, riderLoc) {
+export function computeOrderEtaSeconds(order, restaurant, riderLoc, via) {
   if (order.status === 'DELIVERED' || order.status === 'CANCELLED') {
     return 0;
   }
 
-  const restToDropSec = travelSeconds(
-    restaurant.lat,
-    restaurant.lng,
-    order.drop_lat,
-    order.drop_lng
-  );
+  const toDrop = (lat, lng) => via
+    ? travelSeconds(lat, lng, via.drop_lat, via.drop_lng)
+      + travelSeconds(via.drop_lat, via.drop_lng, order.drop_lat, order.drop_lng)
+    : travelSeconds(lat, lng, order.drop_lat, order.drop_lng);
+  const restToDropSec = toDrop(restaurant.lat, restaurant.lng);
 
   if (order.status === 'PICKED_UP') {
-    if (riderLoc) {
-      return travelSeconds(riderLoc.lat, riderLoc.lng, order.drop_lat, order.drop_lng);
-    }
-    return restToDropSec;
+    return riderLoc ? toDrop(riderLoc.lat, riderLoc.lng) : restToDropSec;
   }
 
   const prepSeconds =
@@ -73,11 +60,15 @@ export async function getOrderTrackingSnapshot(orderId) {
   if (rows.length === 0) return null;
 
   const row = rows[0];
-  const riderLoc = row.rider_id && ['READY', 'PICKED_UP'].includes(row.status) ? await getRiderLocation(row.rider_id) : null;
+  const active = row.rider_id && ['READY', 'PICKED_UP'].includes(row.status);
+  const [riderLoc, assignments] = active
+    ? await Promise.all([getRiderLocation(row.rider_id), riderAssignments(row.rider_id)])
+    : [null, []];
+  const via = planRoutes(assignments).get(orderId)?.via;
   const etaSeconds = computeOrderEtaSeconds(
     row,
     { lat: row.rest_lat, lng: row.rest_lng },
-    riderLoc
+    riderLoc, via
   );
 
   return {
@@ -123,20 +114,26 @@ export async function publishOrderStateAndEta(orderId) {
   });
 }
 
-export async function publishRiderLocationForAssignedOrders(riderId, lat, lng) {
+export async function riderAssignments(riderId) {
   const { rows } = await pool.query(
     `SELECT o.*, r.lat AS rest_lat, r.lng AS rest_lng
      FROM orders o
      JOIN restaurants r ON r.user_id = o.restaurant_id
-     WHERE o.rider_id = $1 AND o.status IN ('READY', 'PICKED_UP')`,
+     WHERE o.rider_id = $1 AND o.status IN ('READY', 'PICKED_UP') ORDER BY o.created_at, o.id`,
     [riderId]
   );
 
+  return rows;
+}
+
+export async function publishRiderLocationForAssignedOrders(riderId, lat, lng) {
+  const rows = await riderAssignments(riderId);
+  const routes = planRoutes(rows);
   for (const row of rows) {
     const etaSeconds = computeOrderEtaSeconds(
       row,
       { lat: row.rest_lat, lng: row.rest_lng },
-      { lat, lng }
+      { lat, lng }, routes.get(row.id)?.via
     );
     await publishOrderEvent(row.id, 'location', {
       order_id: row.id,

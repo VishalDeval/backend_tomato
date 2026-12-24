@@ -14,10 +14,10 @@ export const dispatchQueue = new Queue(DISPATCH_QUEUE_NAME, {
 });
 
 export async function enqueueDispatch(orderId, delayMs = 0) {
-  const jobId =
-    delayMs > 0 ? `dispatch-${orderId}-${Date.now()}` : `dispatch-${orderId}`;
+  // One delayed retry per order even if a sweep and a capacity release overlap.
+  const jobId = delayMs > 0 ? `retry-${orderId}` : `dispatch-${orderId}`;
   await dispatchQueue.add(
-    'dispatch',
+    delayMs > 0 ? 'retry' : 'dispatch',
     { orderId },
     {
       jobId,
@@ -38,4 +38,10 @@ export async function enqueueOfferExpiry(offerId, orderId, delayMs = 30_000) {
       delay: delayMs,
     }
   );
+}
+
+export async function enqueueWaitingSweep() {
+  await dispatchQueue.add('sweep', {}, {
+    jobId: 'sweep-waiting', removeOnComplete: true, removeOnFail: true,
+  });
 }
