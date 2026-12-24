@@ -148,7 +148,10 @@ async function createPaidReadyOrder(customer, restaurant, drop) {
 
 async function pollOffers(rider) {
   const res = await api(`/api/riders/${rider.id}/offers`, { token: rider.token });
-  return res.status === 200 ? res.data.offers || [] : [];
+  if (res.status !== 200) {
+    throw new Error(`pollOffers failed for ${rider.id}: HTTP ${res.status} ${JSON.stringify(res.data)}`);
+  }
+  return res.data.offers || [];
 }
 
 async function acceptOffer(rider, offerId) {
@@ -276,10 +279,12 @@ async function runS1andS2andS3() {
     const found3 = await waitForOfferForOrder(r3, ord1, 40_000, 300);
     record('S2', 'R3 gets offer after R2 expires', true, Boolean(found3), Boolean(found3));
 
-    // R3 ignores -> wait for expiry and observe retry behavior
-    const { rows: offer3Db } = await pool.query('SELECT created_at FROM offers WHERE id = $1', [found3.offer.offer_id]);
-    const waitAfterR3 = new Date(offer3Db[0].created_at).getTime() + 36_000 - Date.now();
-    if (waitAfterR3 > 0) await sleep(waitAfterR3);
+    if (found3) {
+      // R3 ignores -> wait for expiry and observe retry behavior
+      const { rows: offer3Db } = await pool.query('SELECT created_at FROM offers WHERE id = $1', [found3.offer.offer_id]);
+      const waitAfterR3 = new Date(offer3Db[0].created_at).getTime() + 36_000 - Date.now();
+      if (waitAfterR3 > 0) await sleep(waitAfterR3);
+    }
 
     // Poll R1/R2/R3/R4 to see what happens next
     const nextWait = await waitForOfferForOrder(r1, ord1, 10_000, 250);
