@@ -5,7 +5,7 @@ import { pool } from '../src/config/db.js';
 const BASE_URL = process.env.SIM_BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
 const WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || 'whsec_aiopen_r2_test';
 const NUM_RIDERS = Number(process.env.SIM_RIDERS || 100);
-const NUM_ORDERS = Number(process.env.SIM_ORDERS || 300);
+const NUM_ORDERS = Number(process.env.SIM_ORDERS || 200);
 const DURATION_MS = Number(process.env.SIM_DURATION_MS || 120_000);
 
 function signWebhook(bodyStr) {
@@ -61,6 +61,7 @@ async function main() {
   // Rider loop: ping every 5s, poll offers, accept, pick up, deliver
   const riderLoop = async (rider) => {
     while (running) {
+      const tick = Date.now();
       rider.lat += (Math.random() - 0.5) * 0.002;
       rider.lng += (Math.random() - 0.5) * 0.002;
       await api(`/api/riders/${rider.id}/location`, {
@@ -103,20 +104,9 @@ async function main() {
         }
       }
 
-      await new Promise((r) => setTimeout(r, 5000));
+      await new Promise((r) => setTimeout(r, Math.max(0, tick + 5000 - Date.now())));
     }
   };
-
-  // Initial location ping for all riders before orders start
-  await Promise.all(
-    riderState.map((r) =>
-      api(`/api/riders/${r.id}/location`, {
-        method: 'POST',
-        token: r.token,
-        body: { lat: r.lat, lng: r.lng },
-      })
-    )
-  );
 
   const riderPromises = riderState.map((r) => riderLoop(r));
 

@@ -207,6 +207,7 @@ function toast(msg, type = 'ok') {
 
 function setSession(user, token) {
   if (user.id !== state.user?.id) {
+    stopPings();
     document.getElementById('btn-track-stop').click();
     document.getElementById('support-answer').textContent = '';
     document.getElementById('support-answer').classList.add('hidden');
@@ -693,10 +694,29 @@ const riderCoords = ['rider-lat', 'rider-lng'].map(id => document.getElementById
 let riderLocationEdited = false;
 for (const input of riderCoords) input.oninput = () => { riderLocationEdited = true; };
 
-async function pingRiderLocation() {
+const autoPing = document.getElementById('btn-rider-auto');
+let pingTimer;
+function stopPings() {
+  clearInterval(pingTimer);
+  pingTimer = null;
+  autoPing.setAttribute('aria-pressed', 'false');
+  autoPing.textContent = 'Start 5s pings';
+}
+autoPing.onclick = () => {
+  if (pingTimer) return stopPings();
+  if (state.user?.role !== 'rider') return toast('Sign in as rider first', 'err');
+  pingTimer = setInterval(() => pingRiderLocation(true), 5000);
+  autoPing.setAttribute('aria-pressed', 'true');
+  autoPing.textContent = 'Stop 5s pings';
+  pingRiderLocation();
+};
+window.addEventListener('pagehide', stopPings);
+
+async function pingRiderLocation(quiet = false) {
   riderLocationEdited = true;
-  if (!state.user) return toast('Sign in as rider first', 'err');
+  if (state.user?.role !== 'rider') return toast('Sign in as rider first', 'err');
   try {
+    if (riderCoords.some(input => !Number.isFinite(input.valueAsNumber))) throw new Error('Enter both coordinates');
     await api(`/api/riders/${state.user.id}/location`, {
       method: 'POST',
       body: {
@@ -704,13 +724,14 @@ async function pingRiderLocation() {
         lng: Number(document.getElementById('rider-lng').value),
       },
     });
-    toast('Location updated in Redis GEO');
+    if (!quiet) toast('Location updated in Redis GEO');
   } catch (err) {
+    stopPings();
     toast(err.message, 'err');
   }
 }
 
-document.getElementById('btn-rider-ping').addEventListener('click', pingRiderLocation);
+document.getElementById('btn-rider-ping').addEventListener('click', () => pingRiderLocation());
 
 document.getElementById('btn-rider-near-rest').addEventListener('click', () => {
   document.getElementById('rider-lat').value = '28.9800';
@@ -753,6 +774,12 @@ function deliveryCard(order) {
   card.querySelector('.order-row-items').textContent = order.items.map(i => i.qty + '× ' + i.name).join(', ');
   card.querySelector('.muted').textContent = `Drop at ${order.drop_lat}, ${order.drop_lng}`;
   const actions = card.querySelector('.btn-group');
+  if (order.route) {
+    const route = document.createElement('div');
+    route.className = 'tag live';
+    route.textContent = `Shared route · Stop ${order.route.stop} of 2 · ${order.route.stops.map(id => id.slice(0, 8)).join(' → ')}`;
+    card.insertBefore(route, actions);
+  }
   const advance = document.createElement('button');
   advance.className = 'btn ' + (pickedUp ? 'btn-success' : 'btn-primary');
   advance.dataset.riderStatus = next;

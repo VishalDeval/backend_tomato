@@ -48,6 +48,24 @@ See the [four-account walkthrough and deployment guide](PRODUCTION_REPORT.md). R
 - **Worker (`src/worker.js`)**: Consumes BullMQ `dispatch` and `expire` jobs, locks `order -> offer -> rider` in PostgreSQL (`FOR UPDATE SKIP LOCKED`), enforces rider capacity, and runs a 10-second sweeper for stale riders (>60s silent) and unassigned `READY` orders.
 - **OpenAPI Docs**: Available at `GET /docs` (JSON spec at `/docs/openapi.json`).
 
+## Evaluation deployment
+
+Use `render.eval.yaml` for an isolated evaluation service with its own PostgreSQL and Redis. Configure matching storage URLs on the API and worker. Supply private JWT and admin credentials through the host. The evaluator uses `ENABLE_EVAL=true` and the public test signing value `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`. Keep those settings away from real customers. The standard `render.yaml` disables evaluation.
+
+Check `/ready` for `evaluation: true` and `worker: "ok"`. The local preview listens at http://127.0.0.1:13682 and uses the same test signature.
+
+- Create identities through `POST /api/eval/actors` with `{"riders":2,"restaurants":1,"customers":1,"near":{"lat":28.98,"lng":77.7},"rider_capacity":2}`.
+- Send the authenticated customer's order to `POST /api/orders` with a unique `Idempotency-Key`. Pass `restaurant_id`, `items` with name, qty and price in paise, and `drop` with lat and lng. The server computes total. Reusing the same key and payload returns the same order.
+- Sign the exact UTF-8 bytes of `<unix_seconds>.<raw_body>` with HMAC-SHA256 and send `X-Signature: t=<unix_seconds>,v1=<hex>` to `POST /api/payments/webhook`. The body is `{"id":"evt_1","type":"payment.succeeded","data":{"order_id":"<uuid>","amount":9000}}`. The timestamp tolerance is five minutes.
+- After the restaurant sets ACCEPTED then READY, poll `GET /api/riders/:id/offers` with the rider's JWT. Accept via `POST /api/riders/:id/offers/:offerId/accept` within 30 seconds. Pending offers reserve capacity. An expired offer rotates to the next nearest available rider.
+- Use the rider's **Start 5s pings** control or send `POST /api/riders/:id/location` with lat and lng every five seconds. **Stop 5s pings** stops automatic updates. At 60 seconds of silence the rider is excluded from searches, even before cleanup.
+
+## Assignment and routing
+
+Only workers match riders. Status requests enqueue dispatch or a capacity sweep after commit. The search radius is 25 km. When a restaurant has more waiting orders than nearby available capacity, the worker prioritizes the earliest READY orders and retries deferred jobs after 1.5 seconds. It still checks each rider's capacity under lock. Redis rate limits use authenticated user IDs, with IP limits for signup and login.
+
+When one rider accepts two orders from the same restaurant with drops at most 2 km apart, the rider's active list includes a shared route with two suggested stops. Both offers require individual acceptance. The closer drop from the restaurant is first. Tracking includes the first stop in the second ETA. The route is recalculated from current assignments after delivery or cancellation. Customers never receive the other order's ID or drop coordinates.
+
 ## State Machine (`src/modules/orders/transitions.js`)
 
 | From | To | Role | Condition |
@@ -73,7 +91,7 @@ Run the Vitest suite:
 npm test
 ```
 
-Run the 100-rider / 300-order simulator (with API and worker running):
+Run the 100-rider / 200-order simulator (with API and worker running):
 ```bash
 npm run simulate
 ```
@@ -84,10 +102,10 @@ Use dedicated local PostgreSQL and Redis instances for integration tests. The te
 TEST_REAL_EXPIRY=true npm test
 ```
 
-For the 200-order check, start the API and worker on a fresh simulation database and queue, then run
+For a larger 300-order check, start the API and worker on a fresh simulation database and queue, then run
 
 ```bash
-SIM_ORDERS=200 SIM_RIDERS=100 SIM_DURATION_MS=60000 npm run simulate
+SIM_ORDERS=300 SIM_RIDERS=100 SIM_DURATION_MS=120000 npm run simulate
 ```
 
 The simulator checks accepted offers, replays assignment and delivery events to measure rider load, and compares active counters with the database. It exits with an error if any delivery is unfinished after the drain period.

@@ -30,6 +30,7 @@ const OrderSchema = z.object({
   drop_lat: z.number(),
   drop_lng: z.number(),
   payment_status: z.enum(['UNPAID', 'PAID']),
+  route: z.object({ stops: z.array(z.string().uuid()).length(2), stop: z.number().int() }).optional(),
 });
 
 // Health
@@ -109,7 +110,13 @@ registry.registerPath({
       },
     },
   },
-  responses: { 201: { description: 'Created actors and tokens' } },
+  responses: { 201: { description: 'Created actors and tokens', content: {
+    'application/json': { schema: z.object({
+      riders: z.array(z.object({ id: z.string().uuid(), token: z.string(), capacity: z.number().int() })),
+      restaurants: z.array(z.object({ id: z.string().uuid(), token: z.string() })),
+      customers: z.array(z.object({ id: z.string().uuid(), token: z.string() })),
+    }) },
+  } } },
 });
 
 registry.registerPath({
@@ -258,7 +265,11 @@ registry.registerPath({
   summary: 'List pending unexpired offers for rider',
   security: [{ [bearerAuth.name]: [] }],
   request: { params: z.object({ id: z.string().uuid() }) },
-  responses: { 200: { description: 'Pending offers' } },
+  responses: { 200: { description: 'Pending offers', content: {
+    'application/json': { schema: z.object({
+      offers: z.array(z.object({ offer_id: z.string().uuid(), order_id: z.string().uuid() })),
+    }) },
+  } } },
 });
 
 registry.registerPath({

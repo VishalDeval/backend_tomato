@@ -16,7 +16,7 @@ if (!existsSync(file)) {
     role, email: role + '@preview.tomato.test', password: randomBytes(15).toString('base64url'),
   }));
   writeFileSync(file, JSON.stringify({
-    accounts, jwt: secret(), webhook: secret(), redis: secret(),
+    accounts, jwt: secret(), redis: secret(),
     database: 'tomato_preview_' + randomBytes(6).toString('hex'),
   }), { mode: 0o600, flag: 'wx' });
 }
@@ -33,7 +33,7 @@ Object.assign(process.env, {
   LLM_API_KEY: process.env.LLM_API_KEY ?? support.LLM_API_KEY ?? '',
   LLM_MODEL: process.env.LLM_MODEL || support.LLM_MODEL || '',
   RUN_WORKER_IN_PROCESS: 'false', ADMIN_EMAIL: admin.email, ADMIN_PASSWORD: admin.password,
-  JWT_SECRET: config.jwt, PAYMENT_WEBHOOK_SECRET: config.webhook, LOG_LEVEL: 'warn',
+  JWT_SECRET: config.jwt, PAYMENT_WEBHOOK_SECRET: 'whsec_aiopen_r2_test', LOG_LEVEL: 'warn',
 });
 const root = new pg.Client({ connectionString: 'postgres://127.0.0.1:5432/postgres' });
 await root.connect();
