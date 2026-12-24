@@ -73,3 +73,25 @@ Run the 100-rider / 300-order simulator (with API and worker running):
 ```bash
 npm run simulate
 ```
+
+Use dedicated local PostgreSQL and Redis instances for integration tests. The tests clear rider location keys and create orders. Set `ENABLE_EVAL=true` and run migrations first. Stop any other worker connected to the test queue. To include the 30-second worker retry test, run
+
+```bash
+TEST_REAL_EXPIRY=true npm test
+```
+
+For the 200-order check, start the API and worker on a fresh simulation database and queue, then run
+
+```bash
+SIM_ORDERS=200 SIM_RIDERS=100 SIM_DURATION_MS=60000 npm run simulate
+```
+
+The simulator checks accepted offers, replays assignment and delivery events to measure rider load, and compares active counters with the database. It exits with an error if any delivery is unfinished after the drain period.
+
+## Website and support
+
+Open `/` and choose Quick Demo Setup with evaluation mode enabled. Create and pay for an order as the customer. Switch to the restaurant to accept it and mark it ready. Switch to the rider, ping near the restaurant and refresh offers. Accept within 30 seconds, then mark pickup and delivery. Return to the customer to check tracking and ask about the order.
+
+Only the owning customer can use `POST /api/eval/pay`. The server signs the mock event and verifies it through the same handler as the provider webhook. Keep evaluation mode disabled outside evaluation and demo environments.
+
+Support uses customer-scoped order and timeline queries. The optional model classifies the question as a status or delay inquiry. The server always supplies the facts and delay explanation. Without a key or on a model error, it selects the answer format locally.

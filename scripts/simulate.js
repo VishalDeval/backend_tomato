@@ -26,6 +26,7 @@ async function api(path, { method = 'GET', token, body, headers = {} } = {}) {
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`${method} ${path} failed (${res.status}): ${data.error?.code}`);
   return { status: res.status, data };
 }
 
@@ -179,33 +180,53 @@ async function main() {
   running = false;
   await Promise.all(riderPromises);
 
-  // Verify hard invariants in PostgreSQL
+  // Replay assignment and release events in sequence. A final counter alone
+  // would miss a rider who exceeded capacity and then finished all deliveries.
   const { rows: capViolations } = await pool.query(`
-    SELECT rider_id FROM orders o JOIN riders r ON r.user_id = o.rider_id
-    WHERE o.status IN ('READY','PICKED_UP')
-    GROUP BY rider_id, r.capacity HAVING COUNT(*) > r.capacity
-  `);
+    WITH loads AS (
+      SELECT o.rider_id, sum(CASE WHEN e.meta->>'event' = 'OFFER_ACCEPTED' THEN 1 ELSE -1 END)
+        OVER (PARTITION BY o.rider_id ORDER BY e.id) AS active
+      FROM order_events e JOIN orders o ON o.id = e.order_id
+      WHERE o.id = ANY($1::uuid[]) AND o.rider_id IS NOT NULL
+        AND (e.meta->>'event' = 'OFFER_ACCEPTED' OR e.to_status IN ('DELIVERED','CANCELLED'))
+    )
+    SELECT DISTINCT rider_id FROM loads JOIN riders ON user_id = rider_id
+    WHERE active < 0 OR active > capacity
+  `, [createdOrderIds]);
+  const { rows: assignmentViolations } = await pool.query(`
+    SELECT o.id FROM orders o
+    LEFT JOIN offers f ON f.order_id = o.id AND f.status = 'ACCEPTED'
+    WHERE o.id = ANY($1::uuid[])
+    GROUP BY o.id
+    HAVING COUNT(f.id) <> COUNT(DISTINCT o.rider_id) OR bool_or(f.rider_id <> o.rider_id)
+  `, [createdOrderIds]);
   const { rows: activeViolations } = await pool.query(`
-    SELECT user_id FROM riders WHERE active_orders < 0 OR active_orders > capacity
-  `);
+    SELECT r.user_id FROM riders r LEFT JOIN orders o
+      ON o.rider_id = r.user_id AND o.status IN ('READY', 'PICKED_UP')
+    WHERE r.user_id = ANY($1::uuid[])
+    GROUP BY r.user_id HAVING r.active_orders <> COUNT(o.id) OR COUNT(o.id) > r.capacity
+  `, [riders.map(r => r.id)]);
   const { rows: statusSummary } = await pool.query(
     `SELECT status, COUNT(*)::int AS cnt FROM orders WHERE id = ANY($1::uuid[]) GROUP BY status`,
     [createdOrderIds]
   );
 
-  await pool.end();
-
   console.log('Simulation summary:', {
     created: createdOrderIds.length,
     deliveredByLoop: deliveredCount,
     statusSummary,
+    assignmentViolations: assignmentViolations.length,
     capViolations: capViolations.length,
     activeViolations: activeViolations.length,
   });
 
-  if (capViolations.length > 0 || activeViolations.length > 0) {
+  if (deliveredCount !== NUM_ORDERS || statusSummary.find(row => row.status === 'DELIVERED')?.cnt !== NUM_ORDERS) {
+    throw new Error('Simulation did not deliver every order within the drain period');
+  }
+  if (assignmentViolations.length || capViolations.length > 0 || activeViolations.length > 0) {
     throw new Error('Invariant violation detected!');
   }
+  await pool.end();
 }
 
 main().catch(async (err) => {
