@@ -116,16 +116,16 @@ export async function dispatchOrder(orderId) {
   }
 
   const { rows: prevOffers } = await pool.query(
-    `SELECT rider_id FROM offers WHERE order_id = $1 AND status IN ('EXPIRED', 'PENDING')`,
+    `SELECT rider_id, COUNT(*)::int AS attempts FROM offers
+     WHERE order_id = $1 AND status IN ('EXPIRED', 'PENDING') GROUP BY rider_id`,
     [orderId]
   );
-  const triedRiders = new Set(prevOffers.map((r) => r.rider_id));
-
-  let candidates = nearby.filter((r) => !triedRiders.has(r.riderId));
-  if (candidates.length === 0) {
-    // All nearby riders have been tried; start the list again
-    candidates = nearby;
-  }
+  // Start a new pass after everyone has missed an offer. Stable sorting keeps
+  // GEO distance order within each pass and lets busy candidates be skipped.
+  const attempts = new Map(prevOffers.map(r => [r.rider_id, r.attempts]));
+  const candidates = nearby.sort((a, b) =>
+    (attempts.get(a.riderId) ?? 0) - (attempts.get(b.riderId) ?? 0)
+  );
 
   for (const candidate of candidates) {
     const result = await withTx(async (client) => {

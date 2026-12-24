@@ -217,5 +217,38 @@ describe('Phase 5: Dispatch and concurrency', () => {
       expect(rows).toHaveLength(1);
       expect(rows[0].rider_id).toBe(riders[1].id);
     }
+
+    // A second pass must rotate again instead of repeatedly offering rider 0.
+    for (const rider of riders) {
+      await pool.query("UPDATE offers SET expires_at = now() WHERE order_id = $1 AND status = 'PENDING'", [orderId]);
+      expect((await dispatchOrder(orderId)).riderId).toBe(rider.id);
+    }
   });
+
+  it.runIf(process.env.TEST_REAL_EXPIRY === 'true')('worker reoffers after 30 seconds without a sweep', async () => {
+    const { startDispatchWorker } = await import('../src/modules/dispatch/dispatch.worker.js');
+    const near = { lat: -20, lng: 45 };
+    const { body: { riders, restaurants, customers } } = await request(app)
+      .post('/api/eval/actors').send({ riders: 2, restaurants: 1, customers: 1, near }).expect(201);
+    for (const [i, rider] of riders.entries()) {
+      await request(app).post(`/api/riders/${rider.id}/location`)
+        .set('Authorization', `Bearer ${rider.token}`).send({ ...near, lat: near.lat + i * 0.04 }).expect(200);
+    }
+    const worker = startDispatchWorker();
+    try {
+      const id = await createPaidReadyOrder(customers[0].token, restaurants[0].token, restaurants[0].id, 100);
+      const deadline = Date.now() + 37000;
+      let offers = [];
+      while (Date.now() < deadline && offers.length < 2) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        offers = (await pool.query('SELECT * FROM offers WHERE order_id = $1 ORDER BY created_at', [id])).rows;
+      }
+      expect(offers.map(o => [o.rider_id, o.status])).toEqual([
+        [riders[0].id, 'EXPIRED'], [riders[1].id, 'PENDING'],
+      ]);
+      expect(offers[1].created_at.getTime()).toBeGreaterThanOrEqual(offers[0].expires_at.getTime());
+    } finally {
+      await worker.close();
+    }
+  }, 42000);
 });
