@@ -81,36 +81,33 @@ export async function getOrderTimeline(customerId, orderId) {
   return rows;
 }
 
-function buildTemplateAnswer({ order, timeline, orders }) {
-  if (order === null) {
-    return 'Order not found for your account.';
-  }
-  if (order) {
-    const steps = timeline.length;
-    return `Order ${order.id} is currently ${order.status} (payment: ${order.payment_status}, delay status: ${order.delay_reason}, total: ${order.total} paise, ${steps} timeline events).`;
-  }
-  if (!orders || orders.length === 0) {
-    return 'You have no orders yet.';
-  }
-  const latest = orders[0];
-  return `You have ${orders.length} recent order(s). Most recent order ${latest.id} is ${latest.status} (payment: ${latest.payment_status}, delay status: ${latest.delay_reason}).`;
+const delayExplanations = {
+  PAYMENT_PENDING: 'Payment confirmation is still pending.',
+  RESTAURANT_SLOW_ACCEPT: 'The restaurant has not accepted your order within three minutes of payment.',
+  KITCHEN_DELAY: 'The kitchen has been preparing your order for over 15 minutes.',
+  NO_RIDER_AVAILABLE: 'Your order is ready and waiting for a rider.',
+  SLOW_PICKUP: 'More than 10 minutes have passed since rider assignment.',
+  SLOW_DELIVERY: 'More than 25 minutes have passed since pickup.',
+  ON_TIME: 'No delay has been flagged.',
+};
+
+function buildTemplateAnswer({ order, orders }, intent) {
+  if (order === null) return 'Order not found for your account.';
+  const current = order ?? orders?.[0];
+  if (!current) return 'You have no orders yet.';
+  const status = `${order ? 'Order' : 'Your latest order'} ${current.id} is ${current.status}. Payment is ${current.payment_status}.`;
+  const delay = `${delayExplanations[current.delay_reason]} (${current.delay_reason})`;
+  return intent === 'DELAY' ? `${delay} ${status}` : `${status} ${delay}`;
 }
 
-async function callLlmWithToolData(question, toolData) {
+// Only the question goes to the classifier. All factual text comes from scoped tools.
+async function classifyQuestion(question) {
   if (!env.llmApiKey) return null;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
   try {
-    const prompt = [
-      'You are Tomato food delivery customer support.',
-      'Answer the customer question using ONLY the JSON tool data below.',
-      'Never invent or guess any order status, ID, or delay reason not present in the tool data.',
-      'If order is null, state that the order was not found.',
-      `Question: ${question}`,
-      `Tool Data: ${JSON.stringify(toolData)}`,
-    ].join('\n');
-
+    const prompt = `Classify this delivery question as DELAY or STATUS. Return just the label. Question: ${question}`;
     const resp = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(env.llmApiKey)}`,
       {
@@ -125,7 +122,7 @@ async function callLlmWithToolData(question, toolData) {
     if (!resp.ok) return null;
     const json = await resp.json();
     const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-    return text ? text.trim() : null;
+    return ['STATUS', 'DELAY'].includes(text?.trim()) ? text.trim() : null;
   } catch (err) {
     logger.warn({ err }, 'LLM call failed, falling back to template');
     return null;
@@ -145,11 +142,10 @@ export async function askSupport({ customerId, question, orderId }) {
     toolData = { orders };
   }
 
-  const template = buildTemplateAnswer(toolData);
-  const llmAnswer = orderId && toolData.order === null ? null : await callLlmWithToolData(question, toolData);
-
+  const hasOrder = toolData.order || toolData.orders?.length;
+  const intent = hasOrder ? await classifyQuestion(question) : null;
   return {
-    answer: llmAnswer || template,
+    answer: buildTemplateAnswer(toolData, intent || (/late|delay/i.test(question) ? 'DELAY' : 'STATUS')),
     data: toolData,
   };
 }

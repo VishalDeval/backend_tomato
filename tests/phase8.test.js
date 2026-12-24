@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { vi, describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { pool } from '../src/config/db.js';
@@ -80,5 +80,24 @@ describe('Phase 8: AI support and ops delays', () => {
       .set('Authorization', `Bearer ${adminToken}`);
     expect(ok.status).toBe(200);
     expect(ok.body.counts.PAYMENT_PENDING).toBeGreaterThanOrEqual(1);
+  });
+
+  it('never displays invented model text even when a key is configured', async () => {
+    const key = env.llmApiKey;
+    env.llmApiKey = 'mock';
+    vi.stubGlobal('fetch', async () => Response.json({
+      candidates: [{ content: { parts: [{ text: 'Your order is DELIVERED.' }] } }],
+    }));
+    try {
+      const res = await request(app).post('/api/support/ask')
+        .set('Authorization', `Bearer ${actors.customers[0].token}`)
+        .send({ question: 'Why is it late?' }).expect(200);
+      expect(res.body.answer).toContain('PAYMENT_PENDING');
+      expect(res.body.answer).toContain('PLACED');
+      expect(res.body.answer).not.toContain('DELIVERED');
+    } finally {
+      env.llmApiKey = key;
+      vi.unstubAllGlobals();
+    }
   });
 });

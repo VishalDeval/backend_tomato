@@ -9,7 +9,7 @@ export const supportRouter = Router();
 export const opsRouter = Router();
 
 const askSchema = z.object({
-  question: z.string().min(1).max(1000),
+  question: z.string().trim().min(1).max(1000),
   order_id: z.string().uuid().optional(),
 });
 
