@@ -9,9 +9,10 @@ const VIEW_META = {
 };
 
 const state = {
-  token: localStorage.getItem('tomato_token') || '',
-  user: JSON.parse(localStorage.getItem('tomato_user') || 'null'),
-  demoActors: JSON.parse(localStorage.getItem('tomato_demo_actors') || 'null'),
+  evaluation: false,
+  token: sessionStorage.getItem('tomato_token') || '',
+  user: JSON.parse(sessionStorage.getItem('tomato_user') || 'null'),
+  demoActors: JSON.parse(sessionStorage.getItem('tomato_demo_actors') || 'null'),
   authMode: 'login',
   sse: null,
   map: null,
@@ -219,8 +220,8 @@ function setSession(user, token) {
   }
   state.user = user;
   state.token = token;
-  localStorage.setItem('tomato_user', JSON.stringify(user));
-  localStorage.setItem('tomato_token', token);
+  sessionStorage.setItem('tomato_user', JSON.stringify(user));
+  sessionStorage.setItem('tomato_token', token);
   renderSession();
   const orderId = document.getElementById('track-order-id').value.trim();
   if (user.role === 'customer' && user.id === state.demoActors?.customers[0]?.id && orderId) connectSse(orderId);
@@ -236,9 +237,10 @@ function renderSession() {
     badge.textContent = 'Not signed in';
     badge.className = 'badge';
   }
-  for (const id of ['btn-pay-order', 'btn-cancel-order']) {
-    document.getElementById(id).classList.toggle('hidden', state.user?.role !== 'customer');
-  }
+  const customer = state.user?.role === 'customer';
+  document.getElementById('btn-pay-order').classList.toggle('hidden', !customer || !state.evaluation);
+  document.getElementById('btn-cancel-order').classList.toggle('hidden', !customer);
+  document.getElementById('btn-sign-out').classList.toggle('hidden', !state.user);
   const demoBar = document.getElementById('demo-actors-bar');
   demoBar.classList.toggle('hidden', !state.demoActors);
 }
@@ -263,11 +265,19 @@ async function api(path, { method = 'GET', body, headers = {} } = {}) {
 async function checkHealth() {
   const pill = document.getElementById('health-pill');
   try {
-    const res = await fetch('/health');
+    const res = await fetch('/ready', { cache: 'no-store' });
     const data = await res.json();
     if (res.ok && data.status === 'ok') {
-      pill.className = 'health-pill ok';
-      pill.innerHTML = '<span class="pulse"></span> API + DB + Redis OK';
+      state.evaluation = data.evaluation;
+      document.getElementById('btn-demo-setup').classList.toggle('hidden', !data.evaluation);
+      document.querySelectorAll('#auth-role option').forEach(option => {
+        option.disabled = !data.staffSignup && option.value !== 'customer';
+      });
+      const restaurant = document.getElementById('order-restaurant-id');
+      if (data.previewRestaurantId && !restaurant.value) restaurant.value = data.previewRestaurantId;
+      renderSession();
+      pill.className = 'health-pill ' + (data.worker === 'ok' ? 'ok' : 'err');
+      pill.textContent = data.worker === 'ok' ? 'API, database and worker online' : 'Dispatch worker offline';
     } else {
       throw new Error('degraded');
     }
@@ -294,6 +304,14 @@ document.querySelectorAll('.nav-item').forEach((btn) => {
 });
 
 // Auth Modal
+document.getElementById('btn-sign-out').addEventListener('click', () => {
+  state.sse?.close();
+  for (const key of ['tomato_user', 'tomato_token', 'tomato_demo_actors']) {
+    sessionStorage.removeItem(key);
+    localStorage.removeItem(key);
+  }
+  window.location.reload();
+});
 const authModal = document.getElementById('auth-modal');
 document.getElementById('btn-open-auth').addEventListener('click', () => authModal.classList.remove('hidden'));
 document.getElementById('btn-close-auth').addEventListener('click', () => authModal.classList.add('hidden'));
@@ -324,6 +342,8 @@ document.getElementById('auth-form').addEventListener('submit', async (e) => {
       data = await api('/api/auth/login', { method: 'POST', body: { email, password } });
     }
     setSession(data.user, data.token);
+    document.getElementById('auth-password').value = '';
+    document.querySelector(`[data-view="${data.user.role}"]`)?.click();
     authModal.classList.add('hidden');
     toast(`Signed in as ${data.user.role}`);
   } catch (err) {
@@ -349,7 +369,7 @@ document.getElementById('btn-demo-setup').addEventListener('click', async () => 
     if (!res.ok) throw new Error(actors?.error?.message || 'Failed to create demo actors');
 
     state.demoActors = actors;
-    localStorage.setItem('tomato_demo_actors', JSON.stringify(actors));
+    sessionStorage.setItem('tomato_demo_actors', JSON.stringify(actors));
 
     // Seed rider location immediately
     const rider = actors.riders[0];

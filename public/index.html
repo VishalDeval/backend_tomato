@@ -38,7 +38,7 @@
       </nav>
 
       <div class="sidebar-footer">
-        <button id="btn-demo-setup" class="btn btn-primary btn-full">
+        <button id="btn-demo-setup" class="hidden btn btn-primary btn-full">
           Quick Demo Setup
         </button>
         <a href="/docs" target="_blank" rel="noopener" class="btn btn-ghost btn-full">
@@ -59,6 +59,7 @@
         </div>
         <div class="session-bar">
           <span id="session-badge" class="badge badge-neutral">Not signed in</span>
+          <button id="btn-sign-out" class="btn btn-ghost hidden">Sign out</button>
           <button id="btn-open-auth" class="btn btn-secondary">Sign In / Switch</button>
         </div>
       </header>
@@ -119,7 +120,7 @@
             </div>
             <div class="inline-form">
               <input type="text" id="track-order-id" placeholder="Order UUID" />
-              <button id="btn-pay-order" class="btn btn-success">Pay Order</button>
+              <button id="btn-pay-order" class="hidden btn btn-success">Pay Order</button>
               <button id="btn-cancel-order" class="btn btn-danger">Cancel Order</button>
               <button id="btn-track-start" class="btn btn-secondary">Connect SSE</button>
               <button id="btn-track-stop" class="btn btn-ghost">Stop</button>
@@ -311,7 +312,7 @@
         </label>
         <label>
           Password
-          <input type="password" id="auth-password" placeholder="••••••" required />
+          <input type="password" id="auth-password" autocomplete="current-password" placeholder="••••••" required />
         </label>
         <label id="auth-role-wrap" class="hidden">
           Role

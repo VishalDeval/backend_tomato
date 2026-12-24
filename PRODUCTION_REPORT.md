@@ -1,47 +1,39 @@
-# Production Readiness Report
+# Tomato release and verification guide
 
-## Step 1 — Audit for Local-Only State & Patterns
+## Verify the site on this Mac
 
-| # | Location | Finding | Severity | Fix |
-|---|---|---|---|---|
-| 1 | `src/config/env.js` | Hard-coded `localhost` fallbacks for `DATABASE_URL`/`REDIS_URL` and weak default secrets (`change-me`, `admin-dev-password`). | High | Replace with `zod` startup validation; refuse to boot in `production` if `DATABASE_URL`, `REDIS_URL`, or strong `JWT_SECRET` are missing. |
-| 2 | `src/worker.js` & `src/server.js` | 10s sweeper `setInterval` has no distributed lock; multiple worker replicas would run duplicate sweeps simultaneously. | Medium | Acquire a short-lived Redis lock (`SET lock:sweeper <id> NX PX 9000`) before each sweep tick; keep sweepers strictly in `worker.js` (with `RUN_WORKER_IN_PROCESS` off by default). |
-| 3 | `src/modules/dispatch/dispatch.service.js` | `new Set(...)` on line 122. | Info | Request-scoped local variable (not shared state). Safe. |
-| 4 | `src/modules/tracking/tracking.routes.js` | `setInterval` every 15s. | Info | SSE keep-alive heartbeat only; cleared on socket close. Safe. |
-| 5 | `src/modules/support/support.service.js` | `setTimeout` 5s. | Info | `AbortController` timeout for outbound Gemini fetch. Safe. |
-| 6 | Entire `src/` | Checked for `console.log`, SQLite, disk uploads, `fs.writeFile`. | Info | None found. Logging uses `pino`. |
+Open [the local console](http://127.0.0.1:13682/) in four independent tabs. Use **Sign In / Switch** with the corresponding email and password from `.tomato-preview/LOGINS.txt` in this project. Do not share that file or deploy its accounts. Use a new tab for each role. Cookies and tokens are not needed for manual setup.
 
-## Step 2 — Production Hardening
+If the preview is stopped, run `npm run preview` in the project folder with Node.js 24, local PostgreSQL on port 5432 and the Redis server binary on PATH. The local PostgreSQL user needs permission to create a database on first use. The command starts its own Redis on loopback port 16382, runs migrations, verifies all four accounts, and starts the API and worker. It preserves the preview database and passwords across restarts. Stop with Ctrl+C in the launching terminal. The local preview does not use your deployment .env.
 
-- **Config (`src/config/env.js`)**: Added `zod` validation; refuses to boot in `production` if `DATABASE_URL`, `REDIS_URL`, or strong `JWT_SECRET` (>= 16 chars, non-default) are missing.
-- **PostgreSQL (`src/config/db.js`)**: Enabled SSL for managed hosts, pool cap (`15` prod / `20` dev), `idleTimeoutMillis: 30s`, `connectionTimeoutMillis: 5s`, `statement_timeout: 15s`.
-- **Redis & BullMQ (`src/config/redis.js`, `src/modules/dispatch/dispatch.queue.js`)**: Added reconnect `retryStrategy`, `attempts: 3`, exponential backoff, and bounded `removeOnComplete`/`removeOnFail`.
-- **Express (`src/app.js`)**: Added `helmet`, `cors` allow-list via `CORS_ORIGIN`, `trust proxy`, `1mb` JSON limit, `X-Request-Id` + structured `pino` request logs, liveness `GET /health`, and readiness `GET /ready`.
-- **SSE (`src/modules/tracking/tracking.routes.js`)**: Added `X-Accel-Buffering: no` and `Cache-Control: no-cache, no-transform` for proxies.
-- **Worker (`src/worker.js`)**: Added Redis distributed lock (`SET lock:sweeper <id> NX PX 9000`) around the 10s sweep tick so multiple worker replicas are safe.
-- **Deploy files**: Added `Dockerfile` (multi-stage, non-root), `.dockerignore`, `Procfile`, and `render.yaml` (`web` + `worker` + `release` migrate). Updated `.env.example`.
+| Tab | Email | What to verify |
+|---|---|---|
+| Customer | customer@preview.tomato.test | Order creation, payment, tracking, support and cancellation |
+| Restaurant | restaurant@preview.tomato.test | Paid order queue, acceptance and readiness |
+| Rider | rider@preview.tomato.test | Location, offer acceptance, pickup and delivery |
+| Admin | admin@preview.tomato.test | Delay counts for active orders |
 
-## Step 3 — Automated Checks Before Deploy (Local, `NODE_ENV=production`)
+1. Check [readiness](http://127.0.0.1:13682/ready). PostgreSQL, Redis and worker should all return `ok`. Allow up to 15 seconds after startup.
+2. In Customer, wait for Restaurant ID to fill in. Keep the defaults and select **Create Order**. Expect ₹180, PLACED, UNPAID and a live tracking connection. The order ID is copied to the tracking and support forms.
+3. In Restaurant, click **Refresh Queue**. The new order should show awaiting payment. In Admin, click **Refresh Stats** and check PAYMENT_PENDING. In Customer, open AI Support and ask “Why is it late?” Expect the same payment reason.
+4. Return to Customer and select **Pay Order**. This is a signed mock payment. Check PAID, then refresh the restaurant queue and select **Accept**. The customer should see ACCEPTED.
+5. In Rider, select **Move Near Restaurant**. Within 60 seconds select **Mark Ready** for that order in Restaurant. Refresh offers in Rider and click **Accept** within 30 seconds. If there is no offer, ping again and refresh after a few seconds. Silent riders go offline after 60 seconds.
+6. In Rider select **Mark PICKED_UP**, then **Move Closer to Drop** twice. Watch the customer map, position and ETA change. Select **Mark DELIVERED**. Check DELIVERED and zero ETA in Customer, then ask “Where is my order?” in AI Support. Refresh Admin and confirm the delivery left active counts.
+7. Place a second order and click **Cancel Order** before acceptance. Expect CANCELLED. The restaurant cannot advance it. To check dispatch delays, leave the rider offline for 60 seconds and mark a separate paid order ready. Admin should show NO_RIDER_AVAILABLE until assignment.
 
-- **Preflight (`npm run preflight`)**: **9/9 passed** against local PostgreSQL 16 and Redis 7 (`noeviction`).
-  - *Note*: Current `.env` contains Render **internal** URLs (`dpg-dcm3a26gekts73f7jjg0-a`, `red-dcm3aa0m7kps738db76g`), which only resolve inside Render's private network. Use them in the Render dashboard; keep local URLs for local runs.
-- **Peer dependency bug caught & fixed**: `@asteasolutions/zod-to-openapi` had been upgraded to `8.5.0` (Zod 4 only), which crashed `/docs` on startup. Pinned to `7.3.4` (Zod 3 compatible) and removed `--legacy-peer-deps` from `Dockerfile` and `render.yaml`.
-- **E2E (`npm run e2e`)**: **34/34 passed in 1.81s** (saved to [e2e-report-before.md](./e2e-report-before.md)) covering `/health`, `/ready`, `/docs`, real auth signup/login, rider location & ownership, 15x parallel idempotent orders, 10x parallel webhooks, state machine transitions, async dispatch + 20x parallel offer accept, pickup/deliver, AI support tool grounding, and SQL capacity invariants.
+Use [OpenAPI](http://127.0.0.1:13682/docs/) to inspect requests. For race and retry tests use an isolated test database and queue as described in README.md. Never run the simulator against a public storefront.
 
-## Step 4 — Render Click-by-Click Deploy Checklist
+## Deploy a public API and worker
 
-1. Push this repo to your public GitHub repository (`git push origin main`).
-2. In **Render Dashboard** → **New** → **Blueprint**, select your GitHub repo (`render.yaml` defines `tomato-api` and `tomato-worker`).
-3. Confirm your **managed PostgreSQL** and **managed Redis** (`maxmemory-policy: noeviction`) are in the **same region**.
-4. In **both** `tomato-api` and `tomato-worker` → **Environment**, set:
-   - `DATABASE_URL` = your Render Postgres **Internal Database URL**
-   - `DATABASE_SSL` = `true`
-   - `REDIS_URL` = your Render Redis **Internal Redis URL**
-   - `JWT_SECRET` = strong random secret (use the same value on both services)
-   - `PAYMENT_WEBHOOK_SECRET` = `whsec_aiopen_r2_test`
-   - `ENABLE_EVAL` = `true`
-   - `ADMIN_EMAIL` / `ADMIN_PASSWORD` = your admin credentials
-   - `LLM_API_KEY` = optional Gemini API key (`AIza...`)
-   - `CORS_ORIGIN` = `*` (or your frontend origin)
-5. Deploy both services. `tomato-api` automatically runs `npm run migrate && npm start` and checks `/ready`.
-6. Once live, share the **live URL** (e.g. `https://tomato-api.onrender.com`) so I can run Step 5 post-deploy checks (`BASE_URL=<live-url> E2E_REPORT=e2e-report-after.md npm run e2e`).
+1. Provision PostgreSQL and Redis with persistent storage, private connectivity and Redis eviction policy `noeviction`. Keep the preview, automated evaluation and public service on separate databases and queues.
+2. Use Node.js 24 and `npm ci --omit=dev`. Set `NODE_ENV=production`, `DATABASE_URL`, `REDIS_URL`, `DATABASE_SSL=true`, `ENABLE_EVAL=false`, and `RUN_WORKER_IN_PROCESS=false`. Supply PostgreSQL TLS settings separately from the URL. Use `NODE_EXTRA_CA_CERTS` for a private CA. Use rediss:// where the Redis service provides TLS.
+3. Generate a unique JWT signing secret of at least 32 characters and use a separate webhook secret of at least 24 characters agreed with your provider. Supply these as `JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET` through the host's secret manager. Set the API's `ADMIN_EMAIL` and a private `ADMIN_PASSWORD` of at least 16 characters and at most 72 bytes. The first start seeds that account. Later starts verify the stored login. Changing only an environment variable will not reset an existing admin password.
+4. Leave `CORS_ORIGIN` empty for this same-origin website or enter a comma-separated list of trusted HTTPS origins. Set `TRUST_PROXY` to the exact number of trusted reverse proxies. Serve over HTTPS and turn off buffering for SSE. Avoid logging URL query strings at the proxy because the browser tracking URL carries a token.
+5. Apply `npm run migrate` once before rollout. In a repository checkout with the API environment configured, run `npm run preflight`. Start `npm start` and `npm run worker` as distinct services. The included Render blueprint uses paid services and requires private settings. No hosting purchase or remote deployment is performed by the preview.
+6. Public signup is customer-only. Provision each restaurant and rider by passing a private JSON object in the temporary `STAFF_ACCOUNT` environment variable and running `npm run provision` once. Provide name, email, password (16–72 bytes), role (restaurant or rider), and numeric lat and lng for restaurants or capacity for riders. Clear the variable after use. Record the printed restaurant UUID for ordering.
+7. Check `/health` and `/ready`. Monitor the worker field separately because API readiness can stay healthy with an offline worker. Confirm `evaluation` and `staffSignup` are false. Verify a signed payment and a delivery in staging. Ensure database backups, restore testing, alerting and log redaction are configured on the host.
+8. For an isolated evaluator only, explicitly set `ENABLE_EVAL=true` and the organizer's test webhook secret. This enables actor creation, staff signup and mock payments. Never share that data store with real customers.
+
+## Scope
+
+The project implements the evaluation's mock provider and order contract. It calculates totals from submitted quantities and unit prices. A real-money storefront needs an authoritative price catalog and payment-provider integration before accepting purchases. The optional model classifies questions. Order facts always come from scoped queries. Without an LLM key the same data is rendered locally.

@@ -2,11 +2,15 @@
 
 Food delivery dispatch backend built with Node.js (ES modules), Express, PostgreSQL, Redis, and BullMQ.
 
+## Local website preview
+
+See the [four-account walkthrough and deployment guide](PRODUCTION_REPORT.md). Run `npm run preview` with Node 24, local PostgreSQL and redis-server installed. The preview prints the local URL and the path to private credentials. It uses independent storage and leaves your .env untouched.
+
 ## Setup
 
 1. Copy environment variables:
    ```bash
-   cp .env.example .env
+   cp -n .env.example .env
    ```
 2. Start PostgreSQL 16 and Redis 7 (`noeviction`):
    ```bash
@@ -31,9 +35,9 @@ Food delivery dispatch backend built with Node.js (ES modules), Express, Postgre
 | `PORT` | HTTP server port | `3000` |
 | `DATABASE_URL` | PostgreSQL connection string | `postgres://postgres:dev@localhost:5432/tomato` |
 | `REDIS_URL` | Redis connection string (`noeviction` policy) | `redis://localhost:6379` |
-| `JWT_SECRET` | Secret for signing JWTs | `change-me` |
-| `PAYMENT_WEBHOOK_SECRET` | HMAC-SHA256 secret for payment webhooks | `whsec_aiopen_r2_test` |
-| `ENABLE_EVAL` | Enables `POST /api/eval/actors` | `true` |
+| `JWT_SECRET` | Signing key, at least 32 characters in production | Required in production |
+| `PAYMENT_WEBHOOK_SECRET` | HMAC-SHA256 webhook signing secret | Required in production |
+| `ENABLE_EVAL` | Enables test actors and mock payments | `false` unless explicitly enabled |
 | `LLM_API_KEY` | Optional Gemini API key for `/api/support/ask` | *(empty — uses template fallback)* |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Seeded admin credentials | `admin@tomato.local` |
 | `RATE_LIMIT_DEFAULT` / `RATE_LIMIT_ORDERS` / `RATE_LIMIT_LOCATION` | Per-user requests/min | `120` / `1000` / `5000` |
