@@ -39,8 +39,11 @@ export function computeOrderEtaSeconds(order, restaurant, riderLoc) {
     return restToDropSec;
   }
 
-  const prepRemainingSec =
+  const prepSeconds =
     order.status === 'PLACED' ? 600 : order.status === 'ACCEPTED' ? 300 : 0;
+
+  const elapsed = Math.max(0, Math.floor((Date.now() - new Date(order.updated_at).getTime()) / 1000) || 0);
+  const prepRemainingSec = Math.max(0, prepSeconds - elapsed);
 
   if (riderLoc) {
     const riderToRestSec = travelSeconds(
@@ -70,7 +73,7 @@ export async function getOrderTrackingSnapshot(orderId) {
   if (rows.length === 0) return null;
 
   const row = rows[0];
-  const riderLoc = row.rider_id ? await getRiderLocation(row.rider_id) : null;
+  const riderLoc = row.rider_id && ['READY', 'PICKED_UP'].includes(row.status) ? await getRiderLocation(row.rider_id) : null;
   const etaSeconds = computeOrderEtaSeconds(
     row,
     { lat: row.rest_lat, lng: row.rest_lng },

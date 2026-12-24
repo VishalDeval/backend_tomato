@@ -34,16 +34,43 @@ export async function trackOrderSseHandler(req, res, next) {
     return next(new AppError(401, 'UNAUTHORIZED', 'Invalid or expired token'));
   }
 
-  const snap = await getOrderTrackingSnapshot(orderId);
-  if (!snap) {
-    return next(new AppError(404, 'ORDER_NOT_FOUND', 'Order not found'));
-  }
+  const sub = createRedisClient(`sse-${orderId}`);
+  let heartbeat;
+  res.once('close', () => {
+    clearInterval(heartbeat);
+    sub.disconnect();
+  });
 
+  // Subscribe before reading. Retry the snapshot if an update raced with the read.
+  let ready = false;
+  let changed = false;
+  sub.on('message', (_channel, msg) => {
+    if (!ready) {
+      changed = true;
+      return;
+    }
+    try {
+      const { event, data } = JSON.parse(msg);
+      writeSse(res, event, data);
+    } catch {
+      // Ignore malformed pub/sub messages.
+    }
+  });
+  let snap;
   try {
-    assertOrderOwnership(snap.order, user);
+    await sub.subscribe(orderChannel(orderId));
+    do {
+      changed = false;
+      snap = await getOrderTrackingSnapshot(orderId);
+      if (!snap) throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
+      assertOrderOwnership(snap.order, user);
+      if (res.destroyed) return;
+    } while (changed);
   } catch (err) {
+    sub.disconnect();
     return next(err);
   }
+  ready = true;
 
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -76,31 +103,5 @@ export async function trackOrderSseHandler(req, res, next) {
     eta_minutes: Math.ceil(snap.etaSeconds / 60),
   });
 
-  const sub = createRedisClient(`sse-${orderId}`);
-  const channel = orderChannel(orderId);
-
-  sub.on('message', (_ch, msg) => {
-    try {
-      const parsed = JSON.parse(msg);
-      writeSse(res, parsed.event, parsed.data);
-    } catch {
-      // Ignore malformed pubsub messages
-    }
-  });
-
-  await sub.subscribe(channel);
-
-  const heartbeat = setInterval(() => {
-    res.write(': heartbeat\n\n');
-  }, 15_000);
-
-  req.on('close', async () => {
-    clearInterval(heartbeat);
-    try {
-      await sub.unsubscribe(channel);
-      await sub.quit();
-    } catch {
-      // Ignore cleanup errors on closed socket
-    }
-  });
+  heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 15_000);
 }
