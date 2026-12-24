@@ -209,6 +209,9 @@ function setSession(user, token) {
   if (user.id !== state.user?.id) {
     document.getElementById('btn-track-stop').click();
     document.getElementById('support-answer').textContent = '';
+    document.getElementById('support-answer').classList.add('hidden');
+    document.getElementById('support-order-id').value = '';
+    document.getElementById('support-mode').textContent = 'Order data';
     document.getElementById('sse-log').replaceChildren();
     document.getElementById('offers-list').replaceChildren();
     deliveryList.replaceChildren();
@@ -243,6 +246,8 @@ function renderSession() {
     badge.className = 'badge';
   }
   const customer = state.user?.role === 'customer';
+  document.getElementById('support-form').classList.toggle('hidden', !customer);
+  document.getElementById('support-login').classList.toggle('hidden', customer);
   document.getElementById('btn-pay-order').classList.toggle('hidden', !customer || !state.evaluation);
   document.getElementById('btn-cancel-order').classList.toggle('hidden', !customer);
   document.getElementById('btn-sign-out').classList.toggle('hidden', !state.user);
@@ -864,15 +869,29 @@ document.getElementById('support-form').addEventListener('submit', async (e) => 
   e.preventDefault();
   const orderId = document.getElementById('support-order-id').value.trim();
   const question = document.getElementById('support-question').value.trim();
+  const token = state.token;
+  const button = e.currentTarget.querySelector('button[type=submit]');
+  const box = document.getElementById('support-answer');
+  const mode = document.getElementById('support-mode');
+  if (button.disabled || !question) return;
+  button.disabled = true;
+  box.classList.remove('hidden');
+  box.textContent = 'Checking your order…';
+  mode.textContent = 'Checking';
   try {
     const body = orderId ? { question, order_id: orderId } : { question };
     const data = await api('/api/support/ask', { method: 'POST', body });
-    const box = document.getElementById('support-answer');
-    box.classList.remove('hidden');
+    if (token !== state.token) return;
+    mode.textContent = data.source === 'gemini' ? 'Gemini + order data'
+      : data.source === 'fallback' ? 'Local fallback' : 'Order data';
     box.textContent = data.answer;
-    toast('Support response received');
   } catch (err) {
-    toast(err.message, 'err');
+    if (token !== state.token) return;
+    mode.textContent = 'Request failed';
+    box.textContent = orderId && err.message === 'Invalid request data'
+      ? 'Enter the full order ID or leave it blank to check your latest order.' : err.message;
+  } finally {
+    button.disabled = false;
   }
 });
 

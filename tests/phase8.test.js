@@ -55,6 +55,7 @@ describe('Phase 8: AI support and ops delays', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.answer).toContain('PLACED');
+    expect(res.body.source).toBe('fallback');
     expect(res.body.answer).toContain('PAYMENT_PENDING');
     expect(res.body.data.order.id).toBe(orderId);
 
@@ -95,6 +96,55 @@ describe('Phase 8: AI support and ops delays', () => {
       expect(res.body.answer).toContain('PAYMENT_PENDING');
       expect(res.body.answer).toContain('PLACED');
       expect(res.body.answer).not.toContain('DELIVERED');
+    } finally {
+      env.llmApiKey = key;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uses Gemini for intent only and never sends order data or the key in the URL', async () => {
+    const key = env.llmApiKey;
+    env.llmApiKey = 'mock-secret';
+    const classify = vi.fn(async () => Response.json({
+      candidates: [{ content: { parts: [{ text: 'PAYMENT' }] } }],
+    }));
+    vi.stubGlobal('fetch', classify);
+    try {
+      const res = await request(app).post('/api/support/ask')
+        .set('Authorization', `Bearer ${actors.customers[0].token}`)
+        .send({ question: 'Did I pay for ' + orderId + '?', order_id: orderId }).expect(200);
+      expect(res.body).toMatchObject({ source: 'gemini', intent: 'PAYMENT' });
+      expect(res.body.answer).toContain('₹90.00');
+      expect(res.body.answer).toContain('UNPAID');
+      const [url, options] = classify.mock.calls[0];
+      expect(url).not.toContain(env.llmApiKey);
+      expect(options.headers['x-goog-api-key']).toBe(env.llmApiKey);
+      expect(options.body).not.toContain(orderId);
+      expect(options.body).not.toContain('Dosa');
+      await request(app).post('/api/support/ask')
+        .set('Authorization', `Bearer ${actors.customers[1].token}`)
+        .send({ question: 'Payment?', order_id: orderId }).expect(200);
+      expect(classify).toHaveBeenCalledTimes(1);
+    } finally {
+      env.llmApiKey = key;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uses local tools when Gemini is unavailable', async () => {
+    const key = env.llmApiKey;
+    env.llmApiKey = 'mock-secret';
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 429 }));
+    try {
+      for (const [question, expected] of [
+        ['What did I order?', 'Dosa'], ['Why is it late?', 'PAYMENT_PENDING'],
+        ['When will it arrive?', 'Waiting for payment'], ['List my orders', orderId],
+      ]) {
+        const res = await request(app).post('/api/support/ask')
+          .set('Authorization', `Bearer ${actors.customers[0].token}`).send({ question }).expect(200);
+        expect(res.body.source).toBe('fallback');
+        expect(res.body.answer).toContain(expected);
+      }
     } finally {
       env.llmApiKey = key;
       vi.unstubAllGlobals();

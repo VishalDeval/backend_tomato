@@ -98,7 +98,7 @@ Open `/` and choose Quick Demo Setup with evaluation mode enabled. Create and pa
 
 Only the owning customer can use `POST /api/eval/pay`. The server signs the mock event and verifies it through the same handler as the provider webhook. Keep evaluation mode disabled outside evaluation and demo environments.
 
-Support uses customer-scoped order and timeline queries. The optional model classifies the question as a status or delay inquiry. The server always supplies the facts and delay explanation. Without a key or on a model error, it selects the answer format locally.
+Support uses customer-scoped order and timeline queries. The preview reads only `LLM_API_KEY` and `LLM_MODEL` from .env. The model defaults to `gemini-3.1-flash-lite`. When configured, Gemini receives the question for classification. The application keeps order records local. The support badge indicates Gemini classification, local fallback, or a direct order lookup. Ask about status, delays, payment, ETA, items, history or recent orders. The server always supplies the facts and delay explanation. Without a key or on a model error, it selects the answer format locally.
 
 ### Multiple deliveries
 

@@ -4,7 +4,7 @@
 
 Open [the local console](http://127.0.0.1:13682/) in four independent tabs. Use **Sign In / Switch** with the corresponding email and password from `.tomato-preview/LOGINS.txt` in this project. Do not share that file or deploy its accounts. Use a new tab for each role. Cookies and tokens are not needed for manual setup.
 
-If the preview is stopped, run `npm run preview` in the project folder with Node.js 24, local PostgreSQL on port 5432 and the Redis server binary on PATH. The local PostgreSQL user needs permission to create a database on first use. The command starts its own Redis on loopback port 16382, runs migrations, verifies all four accounts, and starts the API and worker. It preserves the preview database and passwords across restarts. Stop with Ctrl+C in the launching terminal. The local preview does not use your deployment .env.
+If the preview is stopped, run `npm run preview` in the project folder with Node.js 24, local PostgreSQL on port 5432 and the Redis server binary on PATH. The local PostgreSQL user needs permission to create a database on first use. The command starts its own Redis on loopback port 16382, runs migrations, verifies all four accounts, and starts the API and worker. It preserves the preview database and passwords across restarts. Stop with Ctrl+C in the launching terminal. Only the optional Gemini settings `LLM_API_KEY` and `LLM_MODEL` are read from .env. Set `LLM_API_KEY="" npm run preview` to keep questions local.
 
 | Tab | Email | What to verify |
 |---|---|---|

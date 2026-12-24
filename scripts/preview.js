@@ -5,6 +5,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import pg from 'pg';
+import { parse } from 'dotenv';
 
 const dir = resolve('.tomato-preview');
 mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -22,11 +23,15 @@ if (!existsSync(file)) {
 const config = JSON.parse(readFileSync(file, 'utf8'));
 if (!/^tomato_preview_[a-f0-9]{12}$/.test(config.database)) throw new Error('Invalid preview database');
 const admin = config.accounts.find(a => a.role === 'admin');
+// Read only support settings. Never import deployment storage or auth settings.
+const support = existsSync('.env') ? parse(readFileSync('.env')) : {};
 Object.assign(process.env, {
   DOTENV_CONFIG_PATH: '/dev/null', NODE_ENV: 'production', HOST: '127.0.0.1', PORT: '13682',
   DATABASE_URL: 'postgres://127.0.0.1:5432/' + config.database, DATABASE_SSL: 'false',
   REDIS_URL: 'redis://:' + config.redis + '@127.0.0.1:16382',
-  ENABLE_EVAL: 'true', TRUST_PROXY: '0', CORS_ORIGIN: '', LLM_API_KEY: '',
+  ENABLE_EVAL: 'true', TRUST_PROXY: '0', CORS_ORIGIN: '',
+  LLM_API_KEY: process.env.LLM_API_KEY ?? support.LLM_API_KEY ?? '',
+  LLM_MODEL: process.env.LLM_MODEL || support.LLM_MODEL || '',
   RUN_WORKER_IN_PROCESS: 'false', ADMIN_EMAIL: admin.email, ADMIN_PASSWORD: admin.password,
   JWT_SECRET: config.jwt, PAYMENT_WEBHOOK_SECRET: config.webhook, LOG_LEVEL: 'warn',
 });

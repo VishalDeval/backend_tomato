@@ -262,21 +262,22 @@
         <div class="card max-w-lg">
           <div class="card-header">
             <h2>AI Customer Support</h2>
-            <span class="tag">Tool-Grounded</span>
+            <span class="tag" id="support-mode">Order data</span>
           </div>
-          <p class="muted">Answers are generated strictly from database tool results (with deterministic fallback if no LLM key is configured).</p>
-          <form id="support-form" class="form">
+          <p id="support-login" class="muted">Sign in as a customer to ask about your own orders.</p>
+          <form id="support-form" class="form hidden">
+            <p class="muted">Ask about delivery, delays, payment, items or recent orders. Gemini may process your question. Keep passwords and payment details out of the message.</p>
             <label>
               Order ID (optional)
-              <input type="text" id="support-order-id" placeholder="Leave blank to list your recent orders" />
+              <input type="text" id="support-order-id" placeholder="Leave blank for your latest order" />
             </label>
             <label>
               Question
-              <input type="text" id="support-question" value="Where is my order and is it delayed?" required />
+              <input type="text" id="support-question" value="Where is my order?" maxlength="1000" required />
             </label>
             <button type="submit" class="btn btn-primary">Ask Support</button>
           </form>
-          <div id="support-answer" class="answer-box hidden"></div>
+          <div id="support-answer" role="status" class="answer-box hidden"></div>
         </div>
       </section>
     </main>
