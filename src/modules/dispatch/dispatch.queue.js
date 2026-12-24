@@ -21,6 +21,9 @@ export async function enqueueDispatch(orderId, delayMs = 0) {
     { orderId },
     {
       jobId,
+      // An expired offer must be able to enqueue the same order again.
+      removeOnComplete: true,
+      removeOnFail: true,
       delay: delayMs,
     }
   );

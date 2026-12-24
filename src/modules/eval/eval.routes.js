@@ -17,7 +17,7 @@ const evalActorsSchema = z.object({
   restaurants: z.number().int().min(0).max(200).default(0),
   customers: z.number().int().min(0).max(500).default(0),
   near: z.object({
-    lat: z.number().min(-90).max(90),
+    lat: z.number().min(-85.05112878).max(85.05112878),
     lng: z.number().min(-180).max(180),
   }),
   rider_capacity: z.number().int().min(1).max(20).default(2),
@@ -59,8 +59,8 @@ router.post('/actors', validate(evalActorsSchema), async (req, res, next) => {
           [`Eval Restaurant ${i + 1}`, email, passwordHash]
         );
         const user = rows[0];
-        const lat = near.lat + (Math.random() - 0.5) * 0.01;
-        const lng = near.lng + (Math.random() - 0.5) * 0.01;
+        const lat = Math.max(-85.05112878, Math.min(85.05112878, near.lat + (Math.random() - 0.5) * 0.01));
+        const lng = Math.max(-180, Math.min(180, near.lng + (Math.random() - 0.5) * 0.01));
         await client.query(
           'INSERT INTO restaurants (user_id, lat, lng) VALUES ($1, $2, $3)',
           [user.id, lat, lng]

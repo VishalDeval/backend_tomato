@@ -142,11 +142,7 @@ export async function dispatchOrder(orderId) {
         return { stop: true };
       }
 
-      await client.query(
-        `UPDATE offers SET status = 'EXPIRED'
-         WHERE order_id = $1 AND status = 'PENDING' AND expires_at <= now()`,
-        [orderId]
-      );
+      await expirePending(client, orderId);
 
       const { rows: existingPending } = await client.query(
         `SELECT id FROM offers WHERE order_id = $1 AND status = 'PENDING'`,
@@ -179,7 +175,7 @@ export async function dispatchOrder(orderId) {
 
       const { rows: offerRows } = await client.query(
         `INSERT INTO offers (order_id, rider_id, status, expires_at)
-         VALUES ($1, $2, 'PENDING', now() + interval '30 seconds')
+         VALUES ($1, $2, 'PENDING', clock_timestamp() + interval '30 seconds')
          RETURNING *`,
         [orderId, candidate.riderId]
       );
@@ -208,22 +204,28 @@ export async function dispatchOrder(orderId) {
   return { requeued: 'no_free_riders' };
 }
 
+async function expirePending(client, orderId, offerId = null) {
+  const { rows } = await client.query(
+    `UPDATE offers SET status = 'EXPIRED'
+     WHERE order_id = $1 AND ($2::uuid IS NULL OR id = $2)
+       AND status = 'PENDING' AND expires_at <= clock_timestamp()
+     RETURNING id, order_id, rider_id`,
+    [orderId, offerId]
+  );
+  const offer = rows[0];
+  if (!offer) return null;
+  await client.query(
+    `INSERT INTO order_events (order_id, from_status, to_status, actor_id, meta)
+     VALUES ($1, 'READY', 'READY', NULL, $2::jsonb)`,
+    [orderId, JSON.stringify({ event: 'OFFER_EXPIRED', offer_id: offer.id, rider_id: offer.rider_id })]
+  );
+  return offer;
+}
+
 export async function expireOffer(offerId, orderId) {
   const expired = await withTx(async (client) => {
-    const { rows } = await client.query(
-      `UPDATE offers SET status = 'EXPIRED'
-       WHERE id = $1 AND status = 'PENDING'
-       RETURNING id, order_id, rider_id`,
-      [offerId]
-    );
-    if (rows.length === 0) return null;
-
-    await client.query(
-      `INSERT INTO order_events (order_id, from_status, to_status, actor_id, meta)
-       VALUES ($1, 'READY', 'READY', NULL, $2::jsonb)`,
-      [rows[0].order_id, JSON.stringify({ event: 'OFFER_EXPIRED', offer_id: offerId, rider_id: rows[0].rider_id })]
-    );
-    return rows[0];
+    await client.query('SELECT id FROM orders WHERE id = $1 FOR UPDATE', [orderId]);
+    return expirePending(client, orderId, offerId);
   });
 
   if (expired) {

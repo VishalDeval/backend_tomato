@@ -11,7 +11,7 @@ const registerSchema = z.object({
   email: z.string().email(),
   password: z.string().min(6).max(128),
   role: z.enum(['customer', 'restaurant', 'rider']),
-  lat: z.number().min(-90).max(90).optional(),
+  lat: z.number().min(-85.05112878).max(85.05112878).optional(),
   lng: z.number().min(-180).max(180).optional(),
   capacity: z.number().int().min(1).max(20).optional(),
 });

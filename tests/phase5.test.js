@@ -25,7 +25,7 @@ async function createPaidReadyOrder(customerToken, restaurantToken, restaurantId
     .send({
       restaurant_id: restaurantId,
       items: [{ name: 'Dosa', qty: 1, price: 9000 }],
-      drop: { lat: 28.99, lng: 77.71 },
+      drop: { lat: 29.01, lng: 77.73 },
     });
   const orderId = orderRes.body.id;
 
@@ -178,7 +178,7 @@ describe('Phase 5: Dispatch and concurrency', () => {
     await request(app)
       .post(`/api/riders/${riders[1].id}/location`)
       .set('Authorization', `Bearer ${riders[1].token}`)
-      .send({ lat: 28.99, lng: 77.71 });
+      .send({ lat: 29.01, lng: 77.73 });
 
     const orderId = await createPaidReadyOrder(
       customers[0].token,
@@ -201,6 +201,8 @@ describe('Phase 5: Dispatch and concurrency', () => {
       expect(first.riderId).toBe(riders[0].id);
     }
 
+    expect(await expireOffer(firstOfferId, orderId)).toBe(false);
+    await pool.query("UPDATE offers SET expires_at = now() - interval '1 second' WHERE id = $1", [firstOfferId]);
     const expired = await expireOffer(firstOfferId, orderId);
     expect(expired).toBe(true);
 

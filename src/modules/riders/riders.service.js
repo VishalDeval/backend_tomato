@@ -6,14 +6,18 @@ export const RIDERS_SEEN_KEY = 'riders:seen';
 export const STALE_RIDER_MS = 60_000;
 
 export async function updateRiderLocation(riderId, lat, lng, nowMs = Date.now()) {
-  const pipeline = redis.pipeline();
+  const pipeline = redis.multi();
   pipeline.geoadd(RIDERS_GEO_KEY, lng, lat, riderId);
   pipeline.zadd(RIDERS_SEEN_KEY, nowMs, riderId);
-  await pipeline.exec();
+  const results = await pipeline.exec();
+  for (const [error] of results) if (error) throw error;
 }
 
 export async function getRiderLocation(riderId) {
-  const res = await redis.geopos(RIDERS_GEO_KEY, riderId);
+  const [[err, seen], [geoErr, res]] = await redis.multi()
+    .zscore(RIDERS_SEEN_KEY, riderId).geopos(RIDERS_GEO_KEY, riderId).exec();
+  if (err || geoErr) throw err || geoErr;
+  if (Number(seen) <= Date.now() - STALE_RIDER_MS) return null;
   const pos = res?.[0];
   if (!pos) return null;
   return { lng: Number(pos[0]), lat: Number(pos[1]) };
@@ -37,17 +41,13 @@ export async function nearestRiders(lat, lng, radiusKm = 10, nowMs = Date.now())
   const cutoff = nowMs - STALE_RIDER_MS;
   const ids = results.map(([id]) => id);
 
-  const pipeline = redis.pipeline();
-  for (const id of ids) {
-    pipeline.zscore(RIDERS_SEEN_KEY, id);
-  }
-  const scores = await pipeline.exec();
+  const scores = await redis.zmscore(RIDERS_SEEN_KEY, ...ids);
 
   const fresh = [];
   for (let i = 0; i < results.length; i++) {
     const [riderId, distStr] = results[i];
-    const score = Number(scores[i]?.[1]);
-    if (Number.isFinite(score) && score >= cutoff) {
+    const score = Number(scores[i]);
+    if (Number.isFinite(score) && score > cutoff) {
       fresh.push({ riderId, distanceKm: Number(distStr) });
     }
   }
@@ -56,14 +56,15 @@ export async function nearestRiders(lat, lng, radiusKm = 10, nowMs = Date.now())
 
 export async function sweepStaleRiders(nowMs = Date.now()) {
   const cutoff = nowMs - STALE_RIDER_MS;
-  const staleIds = await redis.zrangebyscore(RIDERS_SEEN_KEY, '-inf', cutoff);
-  if (staleIds.length === 0) return 0;
-
-  const pipeline = redis.pipeline();
-  pipeline.zrem(RIDERS_GEO_KEY, ...staleIds);
-  pipeline.zrem(RIDERS_SEEN_KEY, ...staleIds);
-  await pipeline.exec();
-
-  logger.debug({ count: staleIds.length }, 'Swept stale riders from geo store');
-  return staleIds.length;
+  // A concurrent ping must never be removed between the cutoff check and deletion.
+  const count = await redis.eval(`
+    local ids = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
+    for _, id in ipairs(ids) do
+      redis.call('ZREM', KEYS[1], id)
+      redis.call('ZREM', KEYS[2], id)
+    end
+    return #ids
+  `, 2, RIDERS_SEEN_KEY, RIDERS_GEO_KEY, cutoff);
+  if (count) logger.debug({ count }, 'Swept stale riders from geo store');
+  return count;
 }

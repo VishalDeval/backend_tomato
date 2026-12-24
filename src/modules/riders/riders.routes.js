@@ -20,7 +20,7 @@ const acceptParamSchema = z.object({
 });
 
 const locationSchema = z.object({
-  lat: z.number().min(-90).max(90),
+  lat: z.number().min(-85.05112878).max(85.05112878),
   lng: z.number().min(-180).max(180),
 });
 
