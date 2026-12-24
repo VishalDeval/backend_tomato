@@ -1,3 +1,5 @@
+import { env } from '../../config/env.js';
+import { AppError } from '../../middleware/errors.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../../middleware/validate.js';
@@ -9,7 +11,7 @@ const router = Router();
 const registerSchema = z.object({
   name: z.string().min(1).max(100),
   email: z.string().email(),
-  password: z.string().min(6).max(128),
+  password: z.string().min(env.isProd ? 12 : 6).refine(value => Buffer.byteLength(value) <= 72, 'Maximum password length is 72 bytes'),
   role: z.enum(['customer', 'restaurant', 'rider']),
   lat: z.number().min(-85.05112878).max(85.05112878).optional(),
   lng: z.number().min(-180).max(180).optional(),
@@ -23,6 +25,9 @@ const loginSchema = z.object({
 
 router.post('/register', validate(registerSchema), async (req, res, next) => {
   try {
+    if (env.isProd && !env.enableEval && req.body.role !== 'customer') {
+      throw new AppError(403, 'FORBIDDEN', 'Staff accounts require operator provisioning');
+    }
     const result = await registerUser(req.body);
     res.status(201).json(result);
   } catch (err) {

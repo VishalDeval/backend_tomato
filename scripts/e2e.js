@@ -250,7 +250,7 @@ async function main() {
   if (process.env.DATABASE_URL) {
     const pool = new pg.Pool({
       connectionString: process.env.DATABASE_URL,
-      ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : false,
+      ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: true } : false,
     });
     try {
       const cap = await pool.query(`

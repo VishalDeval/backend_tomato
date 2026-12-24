@@ -27,8 +27,10 @@ export async function trackOrderSseHandler(req, res, next) {
   }
 
   let user;
+  let expires;
   try {
     const payload = verifyToken(token);
+    expires = payload.exp * 1000;
     user = { id: payload.sub, role: payload.role, email: payload.email };
   } catch {
     return next(new AppError(401, 'UNAUTHORIZED', 'Invalid or expired token'));
@@ -36,8 +38,10 @@ export async function trackOrderSseHandler(req, res, next) {
 
   const sub = createRedisClient(`sse-${orderId}`);
   let heartbeat;
+  const expiry = setTimeout(() => res.end(), Math.max(0, expires - Date.now()));
   res.once('close', () => {
     clearInterval(heartbeat);
+    clearTimeout(expiry);
     sub.disconnect();
   });
 

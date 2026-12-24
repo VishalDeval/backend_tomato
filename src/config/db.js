@@ -9,7 +9,11 @@ export const pool = new Pool({
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000,
   statement_timeout: 15_000,
-  ssl: env.databaseSsl ? { rejectUnauthorized: false } : false,
+  ssl: env.databaseSsl ? { rejectUnauthorized: true } : false,
+});
+
+pool.on('error', (err) => {
+  console.error('Idle PostgreSQL connection failed', err.code);
 });
 
 export function query(text, params) {

@@ -4,6 +4,7 @@ import { redis } from '../config/redis.js';
 import { extractBearerToken, verifyToken } from './auth.js';
 
 function getUserOrIpKey(req) {
+  if (req.path === '/login' || req.path === '/register') return `ip:${req.ip || 'unknown'}`;
   const token =
     extractBearerToken(req) ||
     (typeof req.query.token === 'string' ? req.query.token.trim() : null);

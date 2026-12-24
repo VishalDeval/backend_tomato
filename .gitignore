@@ -1,6 +1,8 @@
 node_modules/
 .env
-.env.local
+.env.*
+!.env.example
+.tomato-preview/
 .DS_Store
 logs/
 *.log
@@ -11,6 +13,3 @@ dist/
 AGENTS.md
 ASSUMPTIONS.md
 PROGRESS.md
-.env
-.env.local
-.env.example

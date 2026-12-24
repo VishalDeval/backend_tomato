@@ -13,7 +13,7 @@ export function notFoundHandler(req, res) {
   res.status(404).json({
     error: {
       code: 'NOT_FOUND',
-      message: `Route ${req.method} ${req.originalUrl} not found`,
+      message: `Route ${req.method} ${req.path} not found`,
       details: {},
     },
   });
@@ -30,6 +30,10 @@ export function errorHandler(err, req, res, _next) {
     });
   }
 
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({ error: { code: 'BODY_TOO_LARGE', message: 'Body exceeds 1 MB', details: {} } });
+  }
+
   if (err?.type === 'entity.parse.failed') {
     return res.status(400).json({
       error: {
@@ -40,7 +44,7 @@ export function errorHandler(err, req, res, _next) {
     });
   }
 
-  logger.error({ err, path: req.originalUrl }, 'Unhandled error');
+  logger.error({ err, path: req.path }, 'Unhandled error');
   return res.status(500).json({
     error: {
       code: 'INTERNAL_ERROR',

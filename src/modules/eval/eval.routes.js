@@ -31,7 +31,7 @@ router.post('/actors', validate(evalActorsSchema), async (req, res, next) => {
     }
 
     const { riders: nRiders, restaurants: nRestaurants, customers: nCustomers, near, rider_capacity } = req.body;
-    const passwordHash = await bcrypt.hash('eval-pass-123', 4);
+    const passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 4);
     const batchId = crypto.randomBytes(4).toString('hex');
 
     const result = await withTx(async (client) => {

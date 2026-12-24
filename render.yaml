@@ -20,15 +20,15 @@ services:
       - key: PAYMENT_WEBHOOK_SECRET
         sync: false
       - key: ENABLE_EVAL
-        value: "true"
+        value: "false"
       - key: LLM_API_KEY
         sync: false
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-      - key: CORS_ORIGIN
-        value: "*"
+      - key: TRUST_PROXY
+        value: "1"
       - key: RUN_WORKER_IN_PROCESS
         value: "false"
 
@@ -52,4 +52,4 @@ services:
       - key: PAYMENT_WEBHOOK_SECRET
         sync: false
       - key: ENABLE_EVAL
-        value: "true"
+        value: "false"

@@ -29,31 +29,24 @@ async function start() {
     }, 10_000);
     logger.info('In-process dispatch worker enabled');
   }
-  server = app.listen(env.port, () => {
+  server = app.listen(env.port, env.host, () => {
     logger.info({ port: env.port }, 'Tomato API server listening');
   });
 }
 
 async function shutdown(signal) {
   logger.info({ signal }, 'Shutting down API server');
+  setTimeout(() => process.exit(1), 15000).unref();
+  const drained = server && new Promise(resolve => server.close(resolve));
+  setTimeout(() => server?.closeAllConnections(), 5000).unref();
   if (sweepInterval) clearInterval(sweepInterval);
+  await drained;
   if (worker) await worker.close();
   await dispatchQueue.close();
-  if (server) {
-    server.close(async () => {
-      try {
-        await pool.end();
-        await redis.quit();
-        logger.info('API server shut down cleanly');
-        process.exit(0);
-      } catch (err) {
-        logger.error({ err }, 'Error during shutdown');
-        process.exit(1);
-      }
-    });
-  } else {
-    process.exit(0);
-  }
+  await pool.end();
+  redis.disconnect();
+  logger.info('API server shut down cleanly');
+  process.exit(0);
 }
 
 process.on('SIGINT', () => shutdown('SIGINT'));

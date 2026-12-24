@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process';
-import 'dotenv/config';
+import { env } from '../src/config/env.js';
 import pg from 'pg';
 import Redis from 'ioredis';
 
@@ -31,19 +31,26 @@ async function main() {
   record('env: ENABLE_EVAL set', process.env.ENABLE_EVAL !== undefined, `ENABLE_EVAL=${process.env.ENABLE_EVAL}`);
 
   const weakSecrets = new Set(['change-me', 'dev-jwt-secret-change-in-prod', 'secret', 'test']);
-  const jwtStrong = jwt.length >= 16 && !weakSecrets.has(jwt);
+  const jwtStrong = jwt.length >= 32 && !weakSecrets.has(jwt);
   record(
     'env: JWT_SECRET strong',
     isProd ? jwtStrong : Boolean(jwt),
     jwtStrong ? 'strong' : 'weak (replace before production deploy)'
   );
 
+  if (isProd) {
+    record('admin: explicit email and private password configured',
+      Boolean(process.env.ADMIN_EMAIL && env.adminPassword.length >= 16 &&
+      env.adminPassword !== 'admin-dev-password' && Buffer.byteLength(env.adminPassword) <= 72));
+    if (env.enableEval) console.warn('Evaluation mode enabled. Use only on isolated test deployments.');
+  }
+
   // 3. PostgreSQL connectivity & tables
   if (dbUrl) {
     const pool = new pg.Pool({
       connectionString: dbUrl,
       connectionTimeoutMillis: 5000,
-      ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : false,
+      ssl: env.databaseSsl ? { rejectUnauthorized: true } : false,
     });
     try {
       await pool.query('SELECT 1');
@@ -69,7 +76,7 @@ async function main() {
         const policy = cfg?.[1] || 'unknown';
         record('redis: maxmemory-policy=noeviction', policy === 'noeviction', `policy=${policy}`);
       } catch {
-        record('redis: maxmemory-policy=noeviction', true, 'CONFIG restricted on managed host (verify in dashboard)');
+        console.warn('Redis eviction policy unverified. Confirm noeviction in the provider dashboard.');
       }
     } catch (e) {
       record('redis: connectivity', false, e.message);

@@ -4,7 +4,7 @@ import { env } from '../../config/env.js';
 import { AppError } from '../../middleware/errors.js';
 import { signToken } from '../../middleware/auth.js';
 
-const SALT_ROUNDS = 10;
+const SALT_ROUNDS = env.isProd ? 12 : 10;
 
 export async function registerUser({ name, email, password, role, lat, lng, capacity }) {
   const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
@@ -62,6 +62,10 @@ export async function loginUser({ email, password }) {
 }
 
 export async function seedAdmin() {
+  if (env.isProd && (env.adminPassword.length < 16 || Buffer.byteLength(env.adminPassword) > 72 ||
+      env.adminPassword === 'admin-dev-password' || !process.env.ADMIN_EMAIL)) {
+    throw new Error('Set ADMIN_EMAIL and a private ADMIN_PASSWORD (16+ characters, up to 72 bytes)');
+  }
   const passwordHash = await bcrypt.hash(env.adminPassword, SALT_ROUNDS);
   await pool.query(
     `INSERT INTO users (role, name, email, password_hash)
@@ -69,4 +73,8 @@ export async function seedAdmin() {
      ON CONFLICT (email) DO NOTHING`,
     [env.adminEmail, passwordHash]
   );
+  const { rows } = await pool.query("SELECT role, password_hash FROM users WHERE email = $1", [env.adminEmail]);
+  if (rows[0]?.role !== 'admin' || !await bcrypt.compare(env.adminPassword, rows[0].password_hash)) {
+    throw new Error('Configured admin does not match the existing account. Check credentials before restarting.');
+  }
 }

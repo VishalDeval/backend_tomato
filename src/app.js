@@ -23,7 +23,14 @@ export function createApp(options = {}) {
   app.set('trust proxy', env.trustProxy);
   app.use(
     helmet({
-      contentSecurityPolicy: false,
+      contentSecurityPolicy: {
+        directives: {
+          scriptSrc: ["'self'", 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'],
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
+          imgSrc: ["'self'", 'data:', 'https://unpkg.com', 'https://server.arcgisonline.com'],
+          upgradeInsecureRequests: env.isProd && env.host !== '127.0.0.1' ? [] : null,
+        },
+      },
       referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
     })
   );
@@ -32,11 +39,12 @@ export function createApp(options = {}) {
     env.corsOrigin === '*'
       ? true
       : env.corsOrigin.split(',').map((s) => s.trim()).filter(Boolean);
-  app.use(cors({ origin: corsOrigins, credentials: true }));
+  app.use(cors({ origin: corsOrigins, credentials: false }));
 
   // Request ID + structured pino access log (never logs bodies or auth headers)
   app.use((req, res, next) => {
-    const reqId = req.headers['x-request-id'] || crypto.randomUUID();
+    const supplied = req.headers['x-request-id'];
+    const reqId = supplied && /^[a-zA-Z0-9_-]{1,100}$/.test(supplied) ? supplied : crypto.randomUUID();
     req.id = String(reqId);
     res.setHeader('X-Request-Id', req.id);
     const start = Date.now();
@@ -71,15 +79,23 @@ export function createApp(options = {}) {
   // Readiness: checks PostgreSQL and Redis
   app.get('/ready', async (_req, res) => {
     try {
-      await pool.query('SELECT 1');
-      await redis.ping();
-      res.status(200).json({ status: 'ok', postgres: 'ok', redis: 'ok' });
+      if (redis.status !== 'ready') throw new Error('Redis unavailable');
+      const [, heartbeat] = await Promise.all([
+        pool.query('SELECT 1 FROM orders LIMIT 1'),
+        redis.get('dispatch:heartbeat'),
+      ]);
+      res.status(200).json({
+        status: 'ok', postgres: 'ok', redis: 'ok', worker: heartbeat ? 'ok' : 'offline',
+        evaluation: env.enableEval,
+        staffSignup: !env.isProd || env.enableEval,
+        previewRestaurantId: env.host === '127.0.0.1' && env.enableEval ? process.env.PREVIEW_RESTAURANT_ID : undefined,
+      });
     } catch (err) {
       res.status(503).json({
         error: {
           code: 'SERVICE_UNAVAILABLE',
           message: 'Readiness check failed',
-          details: { reason: err.message },
+          details: {},
         },
       });
     }
