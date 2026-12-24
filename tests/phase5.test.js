@@ -157,6 +157,40 @@ describe('Phase 5: Dispatch and concurrency', () => {
     expect(violations).toHaveLength(0);
   });
 
+  it('keeps two rider deliveries independent through pickup and delivery', async () => {
+    await redis.del(RIDERS_GEO_KEY, RIDERS_SEEN_KEY);
+    const near = { lat: 29, lng: 78 };
+    const { body: { riders, restaurants, customers } } = await request(app)
+      .post('/api/eval/actors').send({ riders: 2, restaurants: 1, customers: 1, near, rider_capacity: 2 }).expect(201);
+    const rider = riders[0];
+    const auth = `Bearer ${rider.token}`;
+    const list = user => request(app).get('/api/orders/active').set('Authorization', `Bearer ${user.token}`);
+    const change = (id, status) => request(app).post(`/api/orders/${id}/status`)
+      .set('Authorization', auth).send({ status }).expect(200);
+    await request(app).post(`/api/riders/${rider.id}/location`).set('Authorization', auth).send(near).expect(200);
+    const ids = [];
+    for (let i = 0; i < 2; i++) {
+      const id = await createPaidReadyOrder(customers[0].token, restaurants[0].token, restaurants[0].id, i);
+      const { offered } = await dispatchOrder(id);
+      await request(app).post(`/api/riders/${rider.id}/offers/${offered}/accept`).set('Authorization', auth).expect(200);
+      ids.push(id);
+    }
+    const { body: { location } } = await list(rider).expect(200);
+    expect(location.lat).toBeCloseTo(near.lat, 4);
+    expect(location.lng).toBeCloseTo(near.lng, 4);
+    const active = async () => (await list(rider).expect(200)).body.orders.map(o => [o.id, o.status]);
+    expect(await active()).toEqual(ids.map(id => [id, 'READY']));
+    expect((await list(riders[1]).expect(200)).body.orders).toEqual([]);
+    await list(customers[0]).expect(403);
+    await change(ids[0], 'PICKED_UP');
+    expect(await active()).toEqual([[ids[0], 'PICKED_UP'], [ids[1], 'READY']]);
+    await change(ids[1], 'PICKED_UP');
+    await change(ids[1], 'DELIVERED');
+    expect(await active()).toEqual([[ids[0], 'PICKED_UP']]);
+    await change(ids[0], 'DELIVERED');
+    expect(await active()).toEqual([]);
+  });
+
   it('expires offer and re-dispatches to next nearest rider', async () => {
     await redis.del(RIDERS_GEO_KEY, RIDERS_SEEN_KEY);
     const actorsRes = await request(app)

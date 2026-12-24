@@ -4,7 +4,8 @@ import { requireAuth } from '../../middleware/auth.js';
 import { requireRole } from '../../middleware/roles.js';
 import { validate } from '../../middleware/validate.js';
 import { AppError } from '../../middleware/errors.js';
-import { createOrder, getOrderById, listOrdersForUser, transitionOrderStatus } from './orders.service.js';
+import { createOrder, getOrderById, listActiveDeliveries, listOrdersForUser, transitionOrderStatus } from './orders.service.js';
+import { getRiderLocation } from '../riders/riders.service.js';
 import { trackOrderSseHandler } from '../tracking/tracking.routes.js';
 
 const router = Router();
@@ -74,6 +75,18 @@ router.get('/', requireAuth, validate(z.object({
   try {
     const orders = await listOrdersForUser(req.user, { limit: req.query.limit });
     res.status(200).json({ orders });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/active', requireAuth, requireRole('rider'), async (req, res, next) => {
+  try {
+    const [orders, location] = await Promise.all([
+      listActiveDeliveries(req.user.id),
+      getRiderLocation(req.user.id),
+    ]);
+    res.json({ orders, location });
   } catch (err) {
     next(err);
   }

@@ -211,6 +211,11 @@ function setSession(user, token) {
     document.getElementById('support-answer').textContent = '';
     document.getElementById('sse-log').replaceChildren();
     document.getElementById('offers-list').replaceChildren();
+    deliveryList.replaceChildren();
+    deliveryCount.textContent = '0';
+    deliveryRequest++;
+    riderLocationEdited = false;
+    for (const input of riderCoords) input.value = input.defaultValue;
     document.getElementById('rest-orders-list').replaceChildren();
     for (const id of ['track-status', 'track-payment', 'track-eta']) {
       document.getElementById(id).textContent = '—';
@@ -298,6 +303,7 @@ document.querySelectorAll('.nav-item').forEach((btn) => {
     const [title, sub] = VIEW_META[view];
     document.getElementById('view-title').textContent = title;
     document.getElementById('view-subtitle').textContent = sub;
+    if (view === 'rider') refreshDeliveries();
     if (view === 'restaurant') refreshRestaurantOrders();
     if (view === 'customer') setTimeout(() => state.map?.invalidateSize(), 60);
   });
@@ -396,6 +402,7 @@ document.querySelectorAll('[data-demo-role]').forEach((btn) => {
     const actor = state.demoActors[`${role}s`]?.[0];
     if (!actor) return;
     setSession({ id: actor.id, role }, actor.token);
+    document.querySelector(`[data-view="${role}"]`).click();
     authModal.classList.add('hidden');
     toast(`Switched to demo ${role}`);
   });
@@ -439,7 +446,6 @@ document.getElementById('order-form').addEventListener('submit', async (e) => {
     state.pendingOrder = null;
     document.getElementById('track-order-id').value = order.id;
     document.getElementById('rest-order-id').value = order.id;
-    document.getElementById('rider-order-id').value = order.id;
     document.getElementById('support-order-id').value = order.id;
     toast(`Order created: ${order.id.slice(0, 8)} (${order.status})`);
     connectSse(order.id);
@@ -678,7 +684,12 @@ document.querySelectorAll('[data-rest-status]').forEach((btn) => {
 });
 
 // Rider Controls
+const riderCoords = ['rider-lat', 'rider-lng'].map(id => document.getElementById(id));
+let riderLocationEdited = false;
+for (const input of riderCoords) input.oninput = () => { riderLocationEdited = true; };
+
 async function pingRiderLocation() {
+  riderLocationEdited = true;
   if (!state.user) return toast('Sign in as rider first', 'err');
   try {
     await api(`/api/riders/${state.user.id}/location`, {
@@ -702,44 +713,95 @@ document.getElementById('btn-rider-near-rest').addEventListener('click', () => {
   pingRiderLocation();
 });
 
-document.getElementById('btn-rider-step').addEventListener('click', async () => {
-  const latEl = document.getElementById('rider-lat');
-  const lngEl = document.getElementById('rider-lng');
-  const curLat = Number(latEl.value);
-  const curLng = Number(lngEl.value);
+function moveTowardDrop(order) {
+  const lat = document.getElementById('rider-lat');
+  const lng = document.getElementById('rider-lng');
+  if (!Number.isFinite(lat.valueAsNumber) || !Number.isFinite(lng.valueAsNumber)) {
+    return toast('Enter a rider location first', 'err');
+  }
+  lat.value = (lat.valueAsNumber + (order.drop_lat - lat.valueAsNumber) * 0.35).toFixed(4);
+  lng.value = (lng.valueAsNumber + (order.drop_lng - lng.valueAsNumber) * 0.35).toFixed(4);
+  return pingRiderLocation();
+}
 
-  // Move toward the assigned order's real drop location when available
-  let targetLat = Number(document.getElementById('order-drop-lat').value);
-  let targetLng = Number(document.getElementById('order-drop-lng').value);
-  const assignedOrderId = document.getElementById('rider-order-id').value.trim();
-  if (assignedOrderId && state.token) {
+const deliveryList = document.getElementById('delivery-list');
+const deliveryCount = document.getElementById('delivery-count');
+let deliveryRequest = 0;
+
+function deliveryCard(order) {
+  const card = document.createElement('article');
+  card.className = 'delivery-card';
+  card.dataset.orderId = order.id;
+  const pickedUp = order.status === 'PICKED_UP';
+  const next = pickedUp ? 'DELIVERED' : 'PICKED_UP';
+  card.innerHTML = `
+    <div class="card-header"><strong></strong><span class="tag"></span></div>
+    <div class="order-row-sub"></div>
+    <div class="order-row-items"></div>
+    <div class="muted"></div>
+    <div class="btn-group"></div>`;
+  card.querySelector('strong').textContent = 'Order ' + order.id.slice(0, 8);
+  const status = card.querySelector('.tag');
+  status.textContent = order.status;
+  status.classList.toggle('live', pickedUp);
+  card.querySelector('.order-row-sub').textContent = order.id;
+  card.querySelector('.order-row-items').textContent = order.items.map(i => i.qty + '× ' + i.name).join(', ');
+  card.querySelector('.muted').textContent = `Drop at ${order.drop_lat}, ${order.drop_lng}`;
+  const actions = card.querySelector('.btn-group');
+  const advance = document.createElement('button');
+  advance.className = 'btn ' + (pickedUp ? 'btn-success' : 'btn-primary');
+  advance.dataset.riderStatus = next;
+  advance.textContent = 'Mark ' + next;
+  advance.onclick = async () => {
+    advance.disabled = true;
+    const token = state.token;
     try {
-      const order = await api(`/api/orders/${assignedOrderId}`);
-      if (Number.isFinite(Number(order.drop_lat)) && Number.isFinite(Number(order.drop_lng))) {
-        targetLat = Number(order.drop_lat);
-        targetLng = Number(order.drop_lng);
-      }
-    } catch {
-      // Fall back to form coordinates
+      const result = await api(`/api/orders/${order.id}/status`, {
+        method: 'POST', body: { status: next },
+      });
+      if (token === state.token) toast(`Order ${order.id.slice(0, 8)} marked ${result.status}`);
+    } catch (err) {
+      if (token === state.token) toast(err.message, 'err');
+    } finally {
+      if (token === state.token) await refreshDeliveries();
     }
+  };
+  if (pickedUp) {
+    const move = document.createElement('button');
+    move.className = 'btn btn-secondary';
+    move.textContent = 'Move Closer to Drop';
+    move.onclick = () => moveTowardDrop(order);
+    actions.append(move);
   }
+  actions.append(advance);
+  return card;
+}
 
-  if (Number.isFinite(targetLat) && Number.isFinite(targetLng)) {
-    const dLat = targetLat - curLat;
-    const dLng = targetLng - curLng;
-    const nextLat = curLat + dLat * 0.35;
-    const nextLng = curLng + dLng * 0.35;
-    latEl.value = nextLat.toFixed(4);
-    lngEl.value = nextLng.toFixed(4);
-    const km = haversineKm(nextLat, nextLng, targetLat, targetLng);
-    await pingRiderLocation();
-    toast(`Moved rider to ${nextLat.toFixed(4)}, ${nextLng.toFixed(4)} (${km.toFixed(2)} km to drop)`);
-  } else {
-    latEl.value = (curLat + 0.004).toFixed(4);
-    lngEl.value = (curLng + 0.004).toFixed(4);
-    await pingRiderLocation();
+async function refreshDeliveries() {
+  const request = ++deliveryRequest;
+  if (state.user?.role !== 'rider') {
+    deliveryList.textContent = 'Sign in as a rider to see your deliveries.';
+    deliveryCount.textContent = '0';
+    return;
   }
-});
+  try {
+    const { orders, location } = await api('/api/orders/active');
+    if (request !== deliveryRequest) return;
+    if (location && !riderLocationEdited) {
+      riderCoords[0].value = location.lat.toFixed(4);
+      riderCoords[1].value = location.lng.toFixed(4);
+    }
+    deliveryCount.textContent = orders.length;
+    deliveryList.replaceChildren(...orders.map(deliveryCard));
+    if (!orders.length) deliveryList.textContent = 'No active deliveries. Accept an offer to get started.';
+  } catch (err) {
+    if (request !== deliveryRequest) return;
+    deliveryCount.textContent = '—';
+    deliveryList.textContent = err.message + ' Click Refresh Deliveries to retry.';
+  }
+}
+
+document.getElementById('refresh-deliveries').onclick = refreshDeliveries;
 
 document.getElementById('btn-refresh-offers').addEventListener('click', async () => {
   if (!state.user) return toast('Sign in as rider first', 'err');
@@ -760,13 +822,15 @@ document.getElementById('btn-refresh-offers').addEventListener('click', async ()
       accBtn.className = 'btn btn-primary btn-sm';
       accBtn.textContent = 'Accept';
       accBtn.onclick = async () => {
+        accBtn.disabled = true;
         try {
           await api(`/api/riders/${state.user.id}/offers/${off.offer_id}/accept`, { method: 'POST' });
-          document.getElementById('rider-order-id').value = off.order_id;
+          refreshDeliveries();
           toast('Offer accepted!');
           document.getElementById('btn-refresh-offers').click();
         } catch (err) {
           toast(err.message, 'err');
+          accBtn.disabled = false;
         }
       };
       row.appendChild(accBtn);
@@ -775,21 +839,6 @@ document.getElementById('btn-refresh-offers').addEventListener('click', async ()
   } catch (err) {
     toast(err.message, 'err');
   }
-});
-
-document.querySelectorAll('[data-rider-status]').forEach((btn) => {
-  btn.addEventListener('click', async () => {
-    const orderId = document.getElementById('rider-order-id').value.trim();
-    try {
-      const res = await api(`/api/orders/${orderId}/status`, {
-        method: 'POST',
-        body: { status: btn.dataset.riderStatus },
-      });
-      toast(`Order marked ${res.status}`);
-    } catch (err) {
-      toast(err.message, 'err');
-    }
-  });
 });
 
 // Admin Delays
@@ -828,6 +877,7 @@ document.getElementById('support-form').addEventListener('submit', async (e) => 
 });
 
 renderSession();
+if (state.user?.role === 'rider') document.querySelector('[data-view="rider"]').click();
 ensureMap();
 checkHealth();
 setInterval(checkHealth, 15_000);

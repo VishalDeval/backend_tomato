@@ -104,6 +104,16 @@ export async function getOrderById(orderId, user) {
   return formatOrder(order);
 }
 
+export async function listActiveDeliveries(riderId) {
+  const { rows } = await pool.query(
+    `SELECT * FROM orders
+     WHERE rider_id = $1 AND status IN ('READY', 'PICKED_UP')
+     ORDER BY created_at, id`,
+    [riderId]
+  );
+  return rows.map(formatOrder);
+}
+
 export async function listOrdersForUser(user, { limit = 50 } = {}) {
   const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 100);
   let rows;

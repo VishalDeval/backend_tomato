@@ -273,6 +273,16 @@ input:focus, select:focus { border-color: var(--primary); }
 }
 .answer-box { font-family: var(--font); font-size: 13px; line-height: 1.6; }
 
+.active-deliveries { margin-top: 20px; }
+#delivery-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 14px; }
+.delivery-card {
+  display: flex; flex-direction: column; gap: 10px; padding: 16px; min-width: 0;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 10px; overflow-wrap: anywhere;
+}
+.delivery-card .btn-group { margin-top: auto; }
+.delivery-card .order-row-sub { user-select: all; }
+.delivery-card button:disabled { opacity: 0.6; cursor: wait; }
+
 .offers-list { display: flex; flex-direction: column; gap: 8px; }
 .offer-item {
   display: flex; justify-content: space-between; align-items: center;

@@ -220,21 +220,6 @@
               <div class="btn-group">
                 <button id="btn-rider-ping" class="btn btn-primary">Send Location Ping</button>
                 <button id="btn-rider-near-rest" class="btn btn-secondary">Move Near Restaurant</button>
-                <button id="btn-rider-step" class="btn btn-secondary">Move Closer to Drop</button>
-              </div>
-            </div>
-            <hr class="divider" />
-            <div class="card-header">
-              <h3>Active Delivery Actions</h3>
-            </div>
-            <div class="form">
-              <label>
-                Assigned Order ID
-                <input type="text" id="rider-order-id" placeholder="Order UUID" />
-              </label>
-              <div class="btn-group">
-                <button class="btn btn-secondary" data-rider-status="PICKED_UP">Mark PICKED_UP</button>
-                <button class="btn btn-success" data-rider-status="DELIVERED">Mark DELIVERED</button>
               </div>
             </div>
           </div>
@@ -248,6 +233,13 @@
               <div class="muted">No pending offers. Click Refresh after an order is marked READY.</div>
             </div>
           </div>
+        </div>
+        <div class="card active-deliveries">
+          <div class="card-header">
+            <h2>Active Deliveries <span class="tag" id="delivery-count">0</span></h2>
+            <button id="refresh-deliveries" class="btn btn-secondary btn-sm">Refresh Deliveries</button>
+          </div>
+          <div id="delivery-list" aria-live="polite"></div>
         </div>
       </section>
 

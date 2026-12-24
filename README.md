@@ -99,3 +99,7 @@ Open `/` and choose Quick Demo Setup with evaluation mode enabled. Create and pa
 Only the owning customer can use `POST /api/eval/pay`. The server signs the mock event and verifies it through the same handler as the provider webhook. Keep evaluation mode disabled outside evaluation and demo environments.
 
 Support uses customer-scoped order and timeline queries. The optional model classifies the question as a status or delay inquiry. The server always supplies the facts and delay explanation. Without a key or on a model error, it selects the answer format locally.
+
+### Multiple deliveries
+
+The rider console loads all assignments from `GET /api/orders/active` for the signed-in rider. Each card shows its order ID, items, drop point, status and next action. Pick up either order first. After pickup, **Move Closer to Drop** uses that card's destination. Position is shared across the rider's active deliveries. Completing an order removes only that card. Use **Refresh Deliveries** to pick up changes from another tab.

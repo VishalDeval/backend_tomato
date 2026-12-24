@@ -131,6 +131,21 @@ registry.registerPath({
   responses: { 200: { description: 'Recent orders' } },
 });
 
+registry.registerPath({
+  method: 'get', path: '/api/orders/active',
+  summary: 'List all READY and PICKED_UP orders assigned to the signed-in rider',
+  security: [{ [bearerAuth.name]: [] }],
+  responses: {
+    200: { description: 'Active deliveries', content: {
+      'application/json': { schema: z.object({
+        orders: z.array(OrderSchema),
+        location: z.object({ lat: z.number(), lng: z.number() }).nullable(),
+      }) },
+    } },
+    403: { description: 'Rider role required' },
+  },
+});
+
 // Orders
 registry.registerPath({
   method: 'post',
