@@ -113,4 +113,19 @@ describe('Phase 2: Orders and state machine', () => {
       .set('Authorization', `Bearer ${actors.customers[1].token}`);
     expect(otherCust.status).toBe(403);
   });
+
+  it('allows customer cancellation only once on a placed order and rejects overflow', async () => {
+    const auth = `Bearer ${actors.customers[0].token}`;
+    const create = price => request(app).post('/api/orders').set('Authorization', auth)
+      .set('Idempotency-Key', crypto.randomUUID()).send({
+        restaurant_id: actors.restaurants[0].id, items: [{ name: 'Tea', qty: 2, price }],
+        drop: { lat: 28, lng: 77 },
+      });
+    await create(2147483647).expect(400);
+    const { body } = await create(100).expect(201);
+    const cancel = () => request(app).post(`/api/orders/${body.id}/status`)
+      .set('Authorization', auth).send({ status: 'CANCELLED' });
+    await cancel().expect(200);
+    await cancel().expect(409);
+  });
 });

@@ -101,8 +101,7 @@ export function createApp(options = {}) {
 
   app.use('/api/auth', defaultLimiter, authRoutes);
   app.use('/api/orders', ordersLimiter, ordersRoutes);
-  app.use('/api/riders/:id/location', locationLimiter);
-  app.use('/api/riders', defaultLimiter, ridersRoutes);
+  app.use('/api/riders', locationLimiter, ridersRoutes);
   app.use('/api/support', defaultLimiter, supportRouter);
   app.use('/api/ops', defaultLimiter, opsRouter);
 

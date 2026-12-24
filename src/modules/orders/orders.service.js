@@ -39,6 +39,9 @@ function hashOrderRequest({ restaurantId, items, drop }) {
 
 export async function createOrder({ customerId, restaurantId, items, drop, idempotencyKey }) {
   const total = items.reduce((sum, item) => sum + item.qty * item.price, 0);
+  if (total > 2147483647) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Order total exceeds the supported paise range');
+  }
   const requestHash = hashOrderRequest({ restaurantId, items, drop });
 
   const restCheck = await pool.query('SELECT user_id FROM restaurants WHERE user_id = $1', [restaurantId]);

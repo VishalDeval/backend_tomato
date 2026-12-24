@@ -7,21 +7,18 @@ import { signToken } from '../../middleware/auth.js';
 const SALT_ROUNDS = 10;
 
 export async function registerUser({ name, email, password, role, lat, lng, capacity }) {
-  const existing = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
-  if (existing.rowCount > 0) {
-    throw new AppError(409, 'EMAIL_EXISTS', 'An account with this email already exists');
-  }
-
   const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
 
   const user = await withTx(async (client) => {
     const { rows } = await client.query(
       `INSERT INTO users (role, name, email, password_hash)
        VALUES ($1, $2, $3, $4)
+       ON CONFLICT (email) DO NOTHING
        RETURNING id, role, name, email, created_at`,
       [role, name, email, passwordHash]
     );
     const created = rows[0];
+    if (!created) throw new AppError(409, 'EMAIL_EXISTS', 'An account with this email already exists');
 
     if (role === 'restaurant') {
       await client.query(

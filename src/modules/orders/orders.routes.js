@@ -68,7 +68,9 @@ router.post(
   }
 );
 
-router.get('/', requireAuth, async (req, res, next) => {
+router.get('/', requireAuth, validate(z.object({
+  limit: z.coerce.number().int().positive().optional(),
+}), 'query'), async (req, res, next) => {
   try {
     const orders = await listOrdersForUser(req.user, { limit: req.query.limit });
     res.status(200).json({ orders });
