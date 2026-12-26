@@ -267,6 +267,13 @@ async function api(path, { method = 'GET', body, headers = {} } = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    const issues = data.error?.details?.issues;
+    if (path.startsWith('/api/auth/') && issues?.length) {
+      throw new Error(issues.map(issue => issue.path + ': ' + issue.message).join(' · '));
+    }
+    if (data.error?.code === 'EMAIL_EXISTS') {
+      throw new Error('This email already has an account. Log in or use a different email for a new role.');
+    }
     throw new Error(data?.error?.message || `HTTP ${res.status}`);
   }
   return data;
@@ -280,6 +287,8 @@ async function checkHealth() {
     const data = await res.json();
     if (res.ok && data.status === 'ok') {
       state.evaluation = data.evaluation;
+      signupMin = data.signupPasswordMin ?? 12;
+      updateSignupRule();
       document.getElementById('btn-demo-setup').classList.toggle('hidden', !data.evaluation);
       document.querySelectorAll('#auth-role option').forEach(option => {
         option.disabled = !data.staffSignup && option.value !== 'customer';
@@ -325,28 +334,57 @@ document.getElementById('btn-sign-out').addEventListener('click', () => {
   window.location.reload();
 });
 const authModal = document.getElementById('auth-modal');
-document.getElementById('btn-open-auth').addEventListener('click', () => authModal.classList.remove('hidden'));
+const authForm = document.getElementById('auth-form');
+const authError = document.getElementById('auth-error');
+const authRole = document.getElementById('auth-role');
+const authPassword = document.getElementById('auth-password');
+const submitAuth = document.getElementById('auth-submit-btn');
+let signupMin = 12;
+function updateSignupRule() {
+  const rule = document.getElementById('signup-rule');
+  rule.classList.toggle('hidden', state.authMode !== 'register');
+  rule.textContent = 'Password must be at least ' + signupMin + ' characters and at most 72 bytes.';
+}
+authForm.addEventListener('input', () => { authError.textContent = ''; });
+document.getElementById('btn-open-auth').addEventListener('click', () => {
+  authForm.reset();
+  document.querySelector('[data-auth-tab="login"]').click();
+  authModal.classList.remove('hidden');
+});
 document.getElementById('btn-close-auth').addEventListener('click', () => authModal.classList.add('hidden'));
 
 document.querySelectorAll('[data-auth-tab]').forEach((tab) => {
   tab.addEventListener('click', () => {
+    if (submitAuth.disabled) return;
+    authError.textContent = '';
     state.authMode = tab.dataset.authTab;
+    updateSignupRule();
     document.querySelectorAll('[data-auth-tab]').forEach((t) => t.classList.remove('active'));
     tab.classList.add('active');
     const isReg = state.authMode === 'register';
     const password = document.getElementById('auth-password');
     password.autocomplete = isReg ? 'new-password' : 'current-password';
-    password.placeholder = isReg ? 'Use at least 12 characters' : 'Password';
+    password.placeholder = 'Password';
+    authRole.disabled = !isReg;
     document.getElementById('auth-name-wrap').classList.toggle('hidden', !isReg);
     document.getElementById('auth-role-wrap').classList.toggle('hidden', !isReg);
     document.getElementById('auth-submit-btn').textContent = isReg ? 'Register' : 'Login';
   });
 });
 
-document.getElementById('auth-form').addEventListener('submit', async (e) => {
+authForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const email = document.getElementById('auth-email').value.trim();
-  const password = document.getElementById('auth-password').value;
+  if (submitAuth.disabled) return;
+  const password = authPassword.value;
+  authError.textContent = '';
+  if (state.authMode === 'register' && (password.length < signupMin || new TextEncoder().encode(password).length > 72)) {
+    authError.textContent = document.getElementById('signup-rule').textContent;
+    authPassword.focus();
+    return;
+  }
+  submitAuth.disabled = true;
+  document.getElementById('btn-close-auth').disabled = true;
   try {
     let data;
     if (state.authMode === 'register') {
@@ -362,7 +400,10 @@ document.getElementById('auth-form').addEventListener('submit', async (e) => {
     authModal.classList.add('hidden');
     toast(`Signed in as ${data.user.role}`);
   } catch (err) {
-    toast(err.message, 'err');
+    authError.textContent = err.message;
+  } finally {
+    submitAuth.disabled = false;
+    document.getElementById('btn-close-auth').disabled = false;
   }
 });
 

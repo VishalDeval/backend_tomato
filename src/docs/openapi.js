@@ -1,3 +1,4 @@
+import { env } from '../config/env.js';
 import { OpenAPIRegistry, OpenApiGeneratorV3, extendZodWithOpenApi } from '@asteasolutions/zod-to-openapi';
 import { z } from 'zod';
 
@@ -53,7 +54,7 @@ registry.registerPath({
           schema: z.object({
             name: z.string(),
             email: z.string().email(),
-            password: z.string().min(6),
+            password: z.string().min(env.signupPasswordMin).describe('Maximum 72 UTF-8 bytes'),
             role: z.enum(['customer', 'restaurant', 'rider']),
             lat: z.number().optional(),
             lng: z.number().optional(),

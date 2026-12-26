@@ -323,7 +323,11 @@ input:focus, select:focus { border-color: var(--primary); }
   display: grid; place-items: center;
   z-index: 50;
 }
+#auth-error:empty { display: none; }
+#auth-error { color: #ffa6a6; }
 .modal-card {
+  max-height: 96dvh;
+  overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);

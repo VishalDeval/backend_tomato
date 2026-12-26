@@ -299,11 +299,11 @@
         <small>Each email has one role. Sign in with the email for your account.</small>
         <label id="auth-name-wrap" class="hidden">
           Name
-          <input type="text" id="auth-name" placeholder="Your name" />
+          <input type="text" id="auth-name" maxlength="100" placeholder="Your name" />
         </label>
         <label>
           Email
-          <input type="email" id="auth-email" placeholder="user@example.com" required />
+          <input type="email" id="auth-email" autocomplete="username" placeholder="user@example.com" required />
         </label>
         <label>
           Password
@@ -311,12 +311,15 @@
         </label>
         <label id="auth-role-wrap" class="hidden">
           Role
-          <select id="auth-role">
+          <select id="auth-role" required disabled>
+            <option value="">Choose an account type</option>
             <option value="customer">Customer</option>
             <option value="restaurant">Restaurant</option>
             <option value="rider">Rider</option>
           </select>
         </label>
+        <small id="signup-rule" class="hidden"></small>
+        <div id="auth-error" role="alert"></div>
         <button type="submit" class="btn btn-primary btn-full" id="auth-submit-btn">Login</button>
       </form>
       <div id="demo-actors-bar" class="demo-actors-bar hidden">

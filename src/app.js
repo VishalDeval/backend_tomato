@@ -88,6 +88,7 @@ export function createApp(options = {}) {
         status: 'ok', postgres: 'ok', redis: 'ok', worker: heartbeat ? 'ok' : 'offline',
         evaluation: env.enableEval,
         staffSignup: true,
+        signupPasswordMin: env.signupPasswordMin,
         previewRestaurantId: env.host === '127.0.0.1' && env.enableEval ? process.env.PREVIEW_RESTAURANT_ID : undefined,
       });
     } catch (err) {

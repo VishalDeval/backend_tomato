@@ -61,6 +61,7 @@ if (isProd) {
 }
 
 export const env = {
+  signupPasswordMin: isProd ? 12 : 6,
   host: raw.HOST,
   port: raw.PORT,
   nodeEnv: raw.NODE_ENV,

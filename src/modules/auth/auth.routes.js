@@ -10,7 +10,7 @@ const router = Router();
 const registerSchema = z.object({
   name: z.string().min(1).max(100),
   email: z.string().email(),
-  password: z.string().min(env.isProd ? 12 : 6).refine(value => Buffer.byteLength(value) <= 72, 'Maximum password length is 72 bytes'),
+  password: z.string().min(env.signupPasswordMin, 'Use at least ' + env.signupPasswordMin + ' characters').refine(value => Buffer.byteLength(value) <= 72, 'Maximum password length is 72 bytes'),
   role: z.enum(['customer', 'restaurant', 'rider']),
   lat: z.number().min(-85.05112878).max(85.05112878).optional(),
   lng: z.number().min(-180).max(180).optional(),
