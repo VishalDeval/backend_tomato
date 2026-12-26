@@ -14,7 +14,8 @@
     "test": "vitest run",
     "simulate": "node scripts/simulate.js",
     "preview": "node scripts/preview.js",
-    "provision": "node scripts/provision.js"
+    "provision": "node scripts/provision.js",
+    "reset:admin": "node scripts/reset-admin-password.js"
   },
   "keywords": [],
   "license": "ISC",
