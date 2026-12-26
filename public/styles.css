@@ -403,3 +403,13 @@ input:focus, select:focus { border-color: var(--primary); }
 }
 #restaurant-options button:hover, #restaurant-options button:focus-visible { background: var(--surface-2); }
 #restaurant-options code { font-size: 12px; color: #b1bed6; }
+
+.queue-order-id {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.queue-order-id code { color: var(--text); user-select: all; overflow-wrap: anywhere; }

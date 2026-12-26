@@ -284,14 +284,17 @@ async function api(path, { method = 'GET', body, headers = {} } = {}) {
   return data;
 }
 
-document.getElementById('copy-restaurant-id').onclick = async () => {
+async function copyId(id, label) {
   try {
-    await navigator.clipboard.writeText(document.getElementById('restaurant-uuid').textContent);
-    toast('Restaurant ID copied');
+    await navigator.clipboard.writeText(id);
+    toast(label + ' copied');
   } catch {
-    toast('Select the restaurant ID to copy it manually.', 'err');
+    toast('Select the ' + label + ' to copy it manually.', 'err');
   }
-};
+}
+
+document.getElementById('copy-restaurant-id').onclick = () =>
+  copyId(document.getElementById('restaurant-uuid').textContent, 'Restaurant ID');
 
 const picker = document.getElementById('restaurant-picker');
 const restaurantInput = document.getElementById('order-restaurant-id');
@@ -801,8 +804,19 @@ async function refreshRestaurantOrders() {
       items.textContent = `${itemsText || 'Order'} — ₹${(o.total / 100).toFixed(2)}`;
       const details = document.createElement('div');
       details.className = 'order-row-sub';
-      details.textContent = `${o.id.slice(0, 8)} • ${o.status} • ${o.payment_status}${statusNote}`;
-      meta.append(items, details);
+      details.textContent = `${o.status} • ${o.payment_status}${statusNote}`;
+      const identity = document.createElement('div');
+      identity.className = 'queue-order-id';
+      const uuid = document.createElement('code');
+      uuid.textContent = o.id;
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'btn btn-ghost btn-sm';
+      copy.textContent = 'Copy ID';
+      copy.setAttribute('aria-label', 'Copy order ID ' + o.id);
+      copy.onclick = () => copyId(o.id, 'Order ID');
+      identity.append('Order ID', uuid, copy);
+      meta.append(items, identity, details);
 
       const actions = document.createElement('div');
       actions.className = 'order-row-actions';
