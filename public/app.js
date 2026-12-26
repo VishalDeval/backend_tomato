@@ -334,6 +334,9 @@ document.querySelectorAll('[data-auth-tab]').forEach((tab) => {
     document.querySelectorAll('[data-auth-tab]').forEach((t) => t.classList.remove('active'));
     tab.classList.add('active');
     const isReg = state.authMode === 'register';
+    const password = document.getElementById('auth-password');
+    password.autocomplete = isReg ? 'new-password' : 'current-password';
+    password.placeholder = isReg ? 'Use at least 12 characters' : 'Password';
     document.getElementById('auth-name-wrap').classList.toggle('hidden', !isReg);
     document.getElementById('auth-role-wrap').classList.toggle('hidden', !isReg);
     document.getElementById('auth-submit-btn').textContent = isReg ? 'Register' : 'Login';
@@ -923,7 +926,7 @@ document.getElementById('support-form').addEventListener('submit', async (e) => 
 });
 
 renderSession();
-if (state.user?.role === 'rider') document.querySelector('[data-view="rider"]').click();
+if (state.user) document.querySelector(`.nav-item[data-view="${state.user.role}"]`)?.click();
 ensureMap();
 checkHealth();
 setInterval(checkHealth, 15_000);

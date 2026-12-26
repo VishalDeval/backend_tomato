@@ -1,5 +1,4 @@
 import { env } from '../../config/env.js';
-import { AppError } from '../../middleware/errors.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../../middleware/validate.js';
@@ -25,9 +24,6 @@ const loginSchema = z.object({
 
 router.post('/register', validate(registerSchema), async (req, res, next) => {
   try {
-    if (env.isProd && !env.enableEval && req.body.role !== 'customer') {
-      throw new AppError(403, 'FORBIDDEN', 'Staff accounts require operator provisioning');
-    }
     const result = await registerUser(req.body);
     res.status(201).json(result);
   } catch (err) {

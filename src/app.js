@@ -87,7 +87,7 @@ export function createApp(options = {}) {
       res.status(200).json({
         status: 'ok', postgres: 'ok', redis: 'ok', worker: heartbeat ? 'ok' : 'offline',
         evaluation: env.enableEval,
-        staffSignup: !env.isProd || env.enableEval,
+        staffSignup: true,
         previewRestaurantId: env.host === '127.0.0.1' && env.enableEval ? process.env.PREVIEW_RESTAURANT_ID : undefined,
       });
     } catch (err) {

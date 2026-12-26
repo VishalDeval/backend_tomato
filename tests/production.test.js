@@ -24,16 +24,27 @@ describe('Production defaults', () => {
     for (const key of ['JWT_SECRET', 'PAYMENT_WEBHOOK_SECRET', 'CORS']) expect(result.stderr).toContain(key);
   });
 
-  it('blocks public staff creation and actor generation without evaluation mode', async () => {
+  it('allows public signup and login for all non-admin roles with evaluation disabled', async () => {
     const saved = { isProd: env.isProd, enableEval: env.enableEval };
     Object.assign(env, { isProd: true, enableEval: false });
     try {
       const app = createApp();
       await request(app).post('/api/eval/actors').send({ near: { lat: 28, lng: 77 } }).expect(403);
-      for (const role of ['restaurant', 'rider']) {
-        await request(app).post('/api/auth/register')
-          .send({ name: 'Staff', role, email: 'staff@example.com', password: 'random-test-only' }).expect(403);
+      const password = 'random-test-only';
+      const name = 'Signup test';
+      await request(app).post('/api/auth/register')
+        .send({ name, role: 'admin', email: 'admin@example.com', password }).expect(400);
+      for (const role of ['customer', 'restaurant', 'rider']) {
+        const email = crypto.randomUUID() + '@example.com';
+        const signup = await request(app).post('/api/auth/register')
+          .send({ name, role, email, password }).expect(201);
+        const login = await request(app).post('/api/auth/login').send({ email, password }).expect(200);
+        const me = await request(app).get('/api/auth/me')
+          .set('Authorization', 'Bearer ' + login.body.token).expect(200);
+        expect(me.body.user).toMatchObject({ id: signup.body.user.id, role, email });
       }
+      const ready = await request(app).get('/ready').expect(200);
+      expect(ready.body.staffSignup).toBe(true);
       const result = await request(app).get('/missing?token=should-be-private').expect(404);
       expect(result.body.error.message).not.toContain('should-be-private');
     } finally {

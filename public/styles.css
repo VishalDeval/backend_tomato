@@ -218,6 +218,7 @@ input:focus, select:focus { border-color: var(--primary); }
 
 /* Live Map */
 .map-wrap {
+  isolation: isolate;
   position: relative;
   border-radius: 10px;
   overflow: hidden;
