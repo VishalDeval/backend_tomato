@@ -220,6 +220,7 @@ function setSession(user, token) {
     deliveryRequest++;
     riderLocationEdited = false;
     for (const input of riderCoords) input.value = input.defaultValue;
+    closeRestaurantOptions();
     document.getElementById('rest-orders-list').replaceChildren();
     for (const id of ['track-status', 'track-payment', 'track-eta']) {
       document.getElementById(id).textContent = '—';
@@ -238,6 +239,9 @@ function setSession(user, token) {
 }
 
 function renderSession() {
+  const restaurant = state.user?.role === 'restaurant';
+  document.getElementById('restaurant-identity').classList.toggle('hidden', !restaurant);
+  document.getElementById('restaurant-uuid').textContent = restaurant ? state.user.id : '';
   const badge = document.getElementById('session-badge');
   if (state.user) {
     badge.textContent = `${state.user.role.toUpperCase()} • ${state.user.id.slice(0, 8)}`;
@@ -279,6 +283,102 @@ async function api(path, { method = 'GET', body, headers = {} } = {}) {
   return data;
 }
 
+document.getElementById('copy-restaurant-id').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(document.getElementById('restaurant-uuid').textContent);
+    toast('Restaurant ID copied');
+  } catch {
+    toast('Select the restaurant ID to copy it manually.', 'err');
+  }
+};
+
+const picker = document.getElementById('restaurant-picker');
+const restaurantInput = document.getElementById('order-restaurant-id');
+const options = document.getElementById('restaurant-options');
+let directory = null;
+let directoryRequest = 0;
+let searchTerm = '';
+
+function closeRestaurantOptions() {
+  directoryRequest++;
+  directory = null;
+  options.hidden = true;
+  options.replaceChildren();
+}
+
+function filterRestaurants() {
+  if (!directory) return;
+  options.replaceChildren();
+  for (const { id, name } of directory) {
+    if (!id.includes(searchTerm) && !name.toLowerCase().includes(searchTerm)) continue;
+    const button = document.createElement('button');
+    button.type = 'button';
+    const title = document.createElement('strong');
+    title.textContent = name;
+    const uuid = document.createElement('code');
+    uuid.textContent = id;
+    button.append(title, uuid);
+    button.onclick = () => {
+      restaurantInput.value = id;
+      restaurantInput.focus();
+      closeRestaurantOptions();
+    };
+    options.append(button);
+  }
+  if (!options.childElementCount) {
+    options.textContent = directory.length ? 'No matching restaurants.' : 'No restaurants registered yet.';
+  }
+}
+
+async function openRestaurantOptions() {
+  if (!options.hidden) return;
+  options.hidden = false;
+  searchTerm = '';
+  if (state.user?.role !== 'customer') {
+    options.textContent = 'Sign in as a customer to see restaurants.';
+    return;
+  }
+  const request = ++directoryRequest;
+  options.textContent = 'Loading restaurants…';
+  try {
+    const result = await api('/api/restaurants');
+    if (request !== directoryRequest) return;
+    directory = result.restaurants;
+    filterRestaurants();
+  } catch (err) {
+    if (request === directoryRequest) options.textContent = err.message;
+  }
+}
+
+restaurantInput.addEventListener('focus', openRestaurantOptions);
+restaurantInput.addEventListener('click', openRestaurantOptions);
+restaurantInput.addEventListener('input', () => {
+  openRestaurantOptions();
+  searchTerm = restaurantInput.value.trim().toLowerCase();
+  filterRestaurants();
+});
+picker.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    restaurantInput.focus();
+    closeRestaurantOptions();
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    openRestaurantOptions();
+    const next = event.key === 'ArrowDown' ? event.target.nextElementSibling : event.target.previousElementSibling;
+    (next || (event.target === restaurantInput ? options.querySelector('button') : restaurantInput))?.focus();
+  } else if (event.key === 'Enter' && event.target === restaurantInput && !options.hidden) {
+    event.preventDefault();
+    if (options.childElementCount === 1) options.firstElementChild.click();
+    else options.querySelector('button')?.focus();
+  }
+});
+document.addEventListener('pointerdown', event => {
+  if (!options.hidden && !picker.contains(event.target)) closeRestaurantOptions();
+});
+picker.addEventListener('focusout', event => {
+  if (event.relatedTarget && !picker.contains(event.relatedTarget)) closeRestaurantOptions();
+});
+
 // Health check
 async function checkHealth() {
   const pill = document.getElementById('health-pill');
@@ -294,7 +394,7 @@ async function checkHealth() {
         option.disabled = !data.staffSignup && option.value !== 'customer';
       });
       const restaurant = document.getElementById('order-restaurant-id');
-      if (data.previewRestaurantId && !restaurant.value) restaurant.value = data.previewRestaurantId;
+      if (data.previewRestaurantId && !restaurant.value && restaurant !== document.activeElement) restaurant.value = data.previewRestaurantId;
       renderSession();
       pill.className = 'health-pill ' + (data.worker === 'ok' ? 'ok' : 'err');
       pill.textContent = data.worker === 'ok' ? 'API, database and worker online' : 'Dispatch worker offline';

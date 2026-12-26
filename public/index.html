@@ -76,10 +76,12 @@
               <span class="tag">Idempotent</span>
             </div>
             <form id="order-form" class="form">
-              <label>
-                Restaurant ID
-                <input type="text" id="order-restaurant-id" placeholder="UUID (or use Quick Demo Setup)" required />
-              </label>
+              <div id="restaurant-picker">
+                <label>Restaurant ID
+                  <input type="text" id="order-restaurant-id" placeholder="Search by restaurant name or UUID" autocomplete="off" aria-controls="restaurant-options" required />
+                </label>
+                <div id="restaurant-options" role="group" aria-label="Restaurants" hidden></div>
+              </div>
               <div class="row-2">
                 <label>
                   Item Name
@@ -167,6 +169,13 @@
 
       <!-- RESTAURANT VIEW -->
       <section id="view-restaurant" class="view">
+        <div class="card hidden" id="restaurant-identity">
+          <div>
+            <h2>Your restaurant ID</h2>
+            <code id="restaurant-uuid"></code>
+          </div>
+          <button type="button" id="copy-restaurant-id" class="btn btn-secondary">Copy UUID</button>
+        </div>
         <div class="card" style="margin-bottom:20px;">
           <div class="card-header">
             <h2>Incoming Orders Queue <span id="rest-orders-count" class="tag">0</span></h2>

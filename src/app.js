@@ -10,6 +10,8 @@ import { logger } from './config/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
 import { buildOpenApiSpec } from './docs/openapi.js';
+import { requireAuth } from './middleware/auth.js';
+import { requireRole } from './middleware/roles.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import evalRoutes from './modules/eval/eval.routes.js';
 import ordersRoutes from './modules/orders/orders.routes.js';
@@ -117,6 +119,18 @@ export function createApp(options = {}) {
   const locationLimiter = createRateLimiter({ name: 'location', max: locationLimit });
 
   app.use('/api/auth', defaultLimiter, authRoutes);
+  app.get('/api/restaurants', requireAuth, requireRole('customer'), defaultLimiter, async (_req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT u.id, u.name FROM restaurants r
+         JOIN users u ON u.id = r.user_id
+         WHERE u.role = 'restaurant' ORDER BY lower(u.name), u.id`
+      );
+      res.set('Cache-Control', 'private, no-store').json({ restaurants: rows });
+    } catch (err) {
+      next(err);
+    }
+  });
   app.use('/api/orders', ordersLimiter, ordersRoutes);
   app.use('/api/riders', locationLimiter, ridersRoutes);
   app.use('/api/support', defaultLimiter, supportRouter);

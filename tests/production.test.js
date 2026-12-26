@@ -34,6 +34,7 @@ describe('Production defaults', () => {
       const name = 'Signup test';
       await request(app).post('/api/auth/register')
         .send({ name, role: 'admin', email: 'admin@example.com', password }).expect(400);
+      const accounts = {};
       for (const role of ['customer', 'restaurant', 'rider']) {
         const email = crypto.randomUUID() + '@example.com';
         const signup = await request(app).post('/api/auth/register')
@@ -42,6 +43,17 @@ describe('Production defaults', () => {
         const me = await request(app).get('/api/auth/me')
           .set('Authorization', 'Bearer ' + login.body.token).expect(200);
         expect(me.body.user).toMatchObject({ id: signup.body.user.id, role, email });
+        accounts[role] = login.body;
+      }
+      const directory = () => request(app).get('/api/restaurants');
+      await directory().expect(401);
+      for (const role of ['restaurant', 'rider']) {
+        await directory().set('Authorization', 'Bearer ' + accounts[role].token).expect(403);
+      }
+      const { body } = await directory().set('Authorization', 'Bearer ' + accounts.customer.token).expect(200);
+      expect(body.restaurants).toContainEqual({ id: accounts.restaurant.user.id, name });
+      for (const role of ['customer', 'rider']) {
+        expect(body.restaurants.some(row => row.id === accounts[role].user.id)).toBe(false);
       }
       const ready = await request(app).get('/ready').expect(200);
       expect(ready.body.staffSignup).toBe(true);

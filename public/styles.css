@@ -367,3 +367,39 @@ input:focus, select:focus { border-color: var(--primary); }
   .app-shell { grid-template-columns: 1fr; }
   .grid-2 { grid-template-columns: 1fr; }
 }
+
+#restaurant-identity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+#restaurant-identity h2 { font-size: 14px; margin-bottom: 6px; }
+#restaurant-uuid { color: #85e6ac; user-select: all; overflow-wrap: anywhere; }
+#restaurant-options {
+  margin-top: 6px;
+  max-height: min(320px, 42vh);
+  overflow-y: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px;
+  color: var(--muted);
+}
+#restaurant-options button {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: var(--text);
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+#restaurant-options button:hover, #restaurant-options button:focus-visible { background: var(--surface-2); }
+#restaurant-options code { font-size: 12px; color: #b1bed6; }

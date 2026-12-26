@@ -36,6 +36,20 @@ const OrderSchema = z.object({
 
 // Health
 registry.registerPath({
+  method: 'get', path: '/api/restaurants', summary: 'List restaurant names and ordering UUIDs for customers',
+  security: [{ [bearerAuth.name]: [] }],
+  responses: {
+    200: { description: 'All restaurants by name', content: {
+      'application/json': { schema: z.object({
+        restaurants: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
+      }) },
+    } },
+    401: { description: 'Sign in required' },
+    403: { description: 'Customer role required' },
+  },
+});
+
+registry.registerPath({
   method: 'get',
   path: '/health',
   summary: 'Health check',
