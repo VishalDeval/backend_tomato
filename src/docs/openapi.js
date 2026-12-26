@@ -140,6 +140,19 @@ registry.registerPath({
 });
 
 registry.registerPath({
+  method: 'post', path: '/api/payments/mock', summary: 'Simulate payment by signed webhook for your own placed order. No money moves.',
+  security: [{ [bearerAuth.name]: [] }],
+  request: { body: { required: true, content: { 'application/json': { schema: z.object({ order_id: z.string().uuid() }).strict() } } } },
+  responses: {
+    200: { description: 'Payment confirmed', content: { 'application/json': { schema: z.object({
+      order_id: z.string().uuid(), payment_status: z.literal('PAID'), duplicate: z.boolean(),
+    }) } } },
+    404: { description: 'Order missing or owned by another customer' },
+    409: { description: 'Order cannot be paid' },
+  },
+});
+
+registry.registerPath({
   method: 'post', path: '/api/eval/pay', summary: 'Simulate payment for your own order in evaluation mode',
   security: [{ [bearerAuth.name]: [] }],
   request: { body: { content: { 'application/json': { schema: z.object({ order_id: z.string().uuid() }) } } } },

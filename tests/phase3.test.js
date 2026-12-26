@@ -139,4 +139,47 @@ describe('Phase 3: Payment webhook', () => {
     await pay().set('Authorization', `Bearer ${actors.customers[1].token}`).expect(404);
     await pay().set('Authorization', `Bearer ${actors.customers[0].token}`).expect(200);
   });
+
+  it('requires a confirmed payment and applies parallel mock checkouts once without eval', async () => {
+    const previous = env.enableEval;
+    env.enableEval = false;
+    try {
+      const owner = actors.customers[0].token;
+      const restaurant = actors.restaurants[0];
+      const create = async () => {
+        const res = await request(app).post('/api/orders')
+          .set('Authorization', 'Bearer ' + owner).set('Idempotency-Key', crypto.randomUUID())
+          .send({ restaurant_id: restaurant.id, items: [{ name: 'Dosa', qty: 2, price: 9000 }],
+            drop: { lat: 28.99, lng: 77.71 } }).expect(201);
+        return res.body.id;
+      };
+      const id = await create();
+      const accept = () => request(app).post('/api/orders/' + id + '/status')
+        .set('Authorization', 'Bearer ' + restaurant.token).send({ status: 'ACCEPTED' });
+      const pay = (token = owner, target = id) => request(app).post('/api/payments/mock')
+        .set('Authorization', 'Bearer ' + token).send({ order_id: target });
+      await request(app).post('/api/eval/pay').set('Authorization', 'Bearer ' + owner).send({ order_id: id }).expect(403);
+      await request(app).post('/api/payments/mock').send({ order_id: id }).expect(401);
+      await pay(restaurant.token).expect(403);
+      await pay(actors.customers[1].token).expect(404);
+      await request(app).post('/api/payments/mock').set('Authorization', 'Bearer ' + owner)
+        .send({ order_id: id, amount: 1 }).expect(400);
+      await accept().expect(409);
+      const responses = await Promise.all(Array.from({ length: 8 }, () => pay().expect(200)));
+      expect(responses.filter(r => !r.body.duplicate)).toHaveLength(1);
+      expect(responses.every(r => r.body.payment_status === 'PAID')).toBe(true);
+      await accept().expect(200);
+      await pay().expect(200);
+      const events = await pool.query('SELECT amount FROM payment_events WHERE order_id = $1', [id]);
+      expect(events.rows).toEqual([{ amount: 18000 }]);
+      const timeline = await pool.query("SELECT id FROM order_events WHERE order_id = $1 AND meta->>'event' = 'PAYMENT_SUCCEEDED'", [id]);
+      expect(timeline.rowCount).toBe(1);
+      const cancelled = await create();
+      await request(app).post('/api/orders/' + cancelled + '/status')
+        .set('Authorization', 'Bearer ' + owner).send({ status: 'CANCELLED' }).expect(200);
+      await pay(owner, cancelled).expect(409);
+    } finally {
+      env.enableEval = previous;
+    }
+  });
 });

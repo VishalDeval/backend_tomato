@@ -37,7 +37,7 @@ See the [four-account walkthrough and deployment guide](PRODUCTION_REPORT.md). R
 | `REDIS_URL` | Redis connection string (`noeviction` policy) | `redis://localhost:6379` |
 | `JWT_SECRET` | Signing key, at least 32 characters in production | Required in production |
 | `PAYMENT_WEBHOOK_SECRET` | HMAC-SHA256 webhook signing secret | Required in production |
-| `ENABLE_EVAL` | Enables test actors and mock payments | `false` unless explicitly enabled |
+| `ENABLE_EVAL` | Enables test actors and the legacy evaluation payment route | `false` unless explicitly enabled |
 | `LLM_API_KEY` | Optional Gemini API key for `/api/support/ask` | *(empty — uses template fallback)* |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Seeded admin credentials | `admin@tomato.local` |
 | `RATE_LIMIT_DEFAULT` / `RATE_LIMIT_ORDERS` / `RATE_LIMIT_LOCATION` | Per-user requests/min | `120` / `1000` / `5000` |
@@ -114,7 +114,9 @@ The simulator checks accepted offers, replays assignment and delivery events to 
 
 Open `/` and choose Quick Demo Setup with evaluation mode enabled. Create and pay for an order as the customer. Switch to the restaurant to accept it and mark it ready. Switch to the rider, ping near the restaurant and refresh offers. Accept within 30 seconds, then mark pickup and delivery. Return to the customer to check tracking and ask about the order.
 
-Only the owning customer can use `POST /api/eval/pay`. The server signs the mock event and verifies it through the same handler as the provider webhook. Keep evaluation mode disabled outside evaluation and demo environments.
+Customers can select **Pay Order (Mock)** under Live Order Tracking after placing an order. This simulation runs even with evaluation disabled and never collects money. Use it only on deployments intended for simulated transactions.
+
+The customer sends only `order_id` to `POST /api/payments/mock`. The server checks ownership, reads the total in paise and posts a signed event over loopback to `/api/payments/webhook`. Retries reuse the same event ID. Only a verified payment enables restaurant acceptance. The legacy `/api/eval/pay` alias still requires evaluation mode.
 
 Support uses customer-scoped order and timeline queries. The preview reads only `LLM_API_KEY` and `LLM_MODEL` from .env. The model defaults to `gemini-3.1-flash-lite`. When configured, Gemini receives the question for classification. The application keeps order records local. The support badge indicates Gemini classification, local fallback, or a direct order lookup. Ask about status, delays, payment, ETA, items, history or recent orders. The server always supplies the facts and delay explanation. Without a key or on a model error, it selects the answer format locally.
 

@@ -225,6 +225,7 @@ function setSession(user, token) {
     for (const id of ['track-status', 'track-payment', 'track-eta']) {
       document.getElementById(id).textContent = '—';
     }
+    updatePaymentButton();
     updateStepper(null);
     resetMapTrail();
   }
@@ -253,7 +254,7 @@ function renderSession() {
   const customer = state.user?.role === 'customer';
   document.getElementById('support-form').classList.toggle('hidden', !customer);
   document.getElementById('support-login').classList.toggle('hidden', customer);
-  document.getElementById('btn-pay-order').classList.toggle('hidden', !customer || !state.evaluation);
+  document.getElementById('btn-pay-order').classList.toggle('hidden', !customer);
   document.getElementById('btn-cancel-order').classList.toggle('hidden', !customer);
   document.getElementById('btn-sign-out').classList.toggle('hidden', !state.user);
   const demoBar = document.getElementById('demo-actors-bar');
@@ -595,6 +596,7 @@ document.getElementById('order-form').addEventListener('submit', async (e) => {
     });
     state.pendingOrder = null;
     document.getElementById('track-order-id').value = order.id;
+    updatePaymentButton(order);
     document.getElementById('rest-order-id').value = order.id;
     document.getElementById('support-order-id').value = order.id;
     toast(`Order created: ${order.id.slice(0, 8)} (${order.status})`);
@@ -665,7 +667,10 @@ function connectSse(orderId) {
     state.orderStatus = data.status;
     state.riderId = data.rider_id || null;
     document.getElementById('track-status').textContent = data.status;
-    document.getElementById('track-payment').textContent = data.payment_status;
+    if (orderId === trackingId.value.trim() && es === state.sse) {
+      document.getElementById('track-payment').textContent = data.payment_status;
+      updatePaymentButton(data);
+    }
     if (data.restaurant_lat != null && data.restaurant_lng != null) {
       updateRestaurantPin(Number(data.restaurant_lat), Number(data.restaurant_lng));
     }
@@ -710,6 +715,7 @@ document.getElementById('btn-cancel-order').addEventListener('click', async () =
     const order = await api(`/api/orders/${encodeURIComponent(id)}/status`, {
       method: 'POST', body: { status: 'CANCELLED' },
     });
+    updatePaymentButton(order);
     toast(`Order ${order.id.slice(0, 8)} cancelled`);
     connectSse(order.id);
   } catch (err) {
@@ -717,17 +723,33 @@ document.getElementById('btn-cancel-order').addEventListener('click', async () =
   }
 });
 
-document.getElementById('btn-pay-order').addEventListener('click', async () => {
-  const orderId = document.getElementById('track-order-id').value.trim();
-  if (!orderId) return toast('Enter an Order ID first', 'err');
+const payButton = document.getElementById('btn-pay-order');
+const trackingId = document.getElementById('track-order-id');
+function updatePaymentButton(order = {}) {
+  const paid = order.payment_status === 'PAID';
+  payButton.disabled = paid || !trackingId.value.trim() || order.status === 'CANCELLED';
+  payButton.textContent = paid ? 'Paid' : 'Pay Order (Mock)';
+}
+trackingId.addEventListener('input', () => {
+  document.getElementById('track-payment').textContent = '—';
+  updatePaymentButton();
+});
+updatePaymentButton();
+payButton.addEventListener('click', async () => {
+  const orderId = trackingId.value.trim();
+  const token = state.token;
+  if (!orderId || !confirm('Simulate payment for order ' + orderId + '? No money will be charged.')) return;
+  payButton.disabled = true;
+  payButton.textContent = 'Confirming…';
   try {
-    const res = await api('/api/eval/pay', {
-      method: 'POST',
-      body: { order_id: orderId },
-    });
+    const res = await api('/api/payments/mock', { method: 'POST', body: { order_id: orderId } });
+    if (token !== state.token || orderId !== trackingId.value.trim()) return;
     document.getElementById('track-payment').textContent = res.payment_status;
-    toast('Order paid! Restaurant can now accept it.');
+    updatePaymentButton(res);
+    toast('Mock payment confirmed. The restaurant can now accept your order.');
   } catch (err) {
+    if (token !== state.token || orderId !== trackingId.value.trim()) return;
+    updatePaymentButton();
     toast(err.message, 'err');
   }
 });

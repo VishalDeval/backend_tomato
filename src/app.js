@@ -15,6 +15,7 @@ import { requireRole } from './middleware/roles.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import evalRoutes from './modules/eval/eval.routes.js';
 import ordersRoutes from './modules/orders/orders.routes.js';
+import { mockCheckout } from './modules/payments/mockProvider.js';
 import paymentsRoutes from './modules/payments/payments.routes.js';
 import ridersRoutes from './modules/riders/riders.routes.js';
 import { supportRouter, opsRouter } from './modules/support/support.routes.js';
@@ -118,6 +119,7 @@ export function createApp(options = {}) {
   const ordersLimiter = createRateLimiter({ name: 'orders', max: ordersLimit });
   const locationLimiter = createRateLimiter({ name: 'location', max: locationLimit });
 
+  app.post('/api/payments/mock', defaultLimiter, ...mockCheckout);
   app.use('/api/auth', defaultLimiter, authRoutes);
   app.get('/api/restaurants', requireAuth, requireRole('customer'), defaultLimiter, async (_req, res, next) => {
     try {

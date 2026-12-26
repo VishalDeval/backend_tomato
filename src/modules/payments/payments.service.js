@@ -66,6 +66,10 @@ export async function processPaymentWebhook({ id, type, data }) {
 
     if (order.payment_status === 'PAID') return { duplicate: true };
 
+    if (order.status !== 'PLACED') {
+      throw new AppError(409, 'ORDER_NOT_PAYABLE', 'Only placed orders can be paid');
+    }
+
     await client.query(
       `UPDATE orders SET payment_status = 'PAID', updated_at = now() WHERE id = $1`,
       [orderId]
