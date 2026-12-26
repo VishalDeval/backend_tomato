@@ -201,7 +201,24 @@ async function main() {
     [createdOrderIds]
   );
 
+  // Database timestamps avoid comparing API and worker clocks.
+  const { rows: [dispatchTiming] } = await pool.query(`
+    WITH times AS (
+      SELECT order_id,
+        min(created_at) FILTER (WHERE from_status = 'ACCEPTED' AND to_status = 'READY') AS ready,
+        min(created_at) FILTER (WHERE meta->>'event' = 'OFFER_CREATED') AS offered,
+        min(created_at) FILTER (WHERE meta->>'event' = 'OFFER_ACCEPTED') AS accepted
+      FROM order_events WHERE order_id = ANY($1::uuid[]) GROUP BY order_id
+    )
+    SELECT count(*)::int AS measured,
+      round(extract(epoch FROM percentile_disc(0.95) WITHIN GROUP (ORDER BY offered - ready)) * 1000) AS offer_p95_ms,
+      round(extract(epoch FROM max(offered - ready)) * 1000) AS offer_max_ms,
+      round(extract(epoch FROM percentile_disc(0.95) WITHIN GROUP (ORDER BY accepted - ready)) * 1000) AS accepted_p95_ms
+    FROM times WHERE ready IS NOT NULL AND offered IS NOT NULL AND accepted IS NOT NULL
+  `, [createdOrderIds]);
+
   console.log('Simulation summary:', {
+    dispatchTiming,
     created: createdOrderIds.length,
     deliveredByLoop: deliveredCount,
     statusSummary,
@@ -213,6 +230,7 @@ async function main() {
   if (deliveredCount !== NUM_ORDERS || statusSummary.find(row => row.status === 'DELIVERED')?.cnt !== NUM_ORDERS) {
     throw new Error('Simulation did not deliver every order within the drain period');
   }
+  if (dispatchTiming.measured !== NUM_ORDERS) throw new Error("Missing dispatch event history");
   if (assignmentViolations.length || capViolations.length > 0 || activeViolations.length > 0) {
     throw new Error('Invariant violation detected!');
   }

@@ -1,0 +1,49 @@
+# Dedicated evaluation only. Never point these services at customer data.
+services:
+  - type: web
+    name: tomato-evaluator
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm run migrate && npm start
+    healthCheckPath: /ready
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tomato-evaluator-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: "false"
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: tomato-evaluator-queue
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      - key: ADMIN_EMAIL
+        value: admin@tomato-evaluator.test
+      - key: ENABLE_EVAL
+        value: "true"
+      - key: PAYMENT_WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test
+      - key: RUN_WORKER_IN_PROCESS
+        value: "true"
+      - key: TRUST_PROXY
+        value: "1"
+  - type: keyvalue
+    name: tomato-evaluator-queue
+    plan: free
+    ipAllowList: []
+    maxmemoryPolicy: noeviction
+databases:
+  - name: tomato-evaluator-db
+    plan: free
+    postgresMajorVersion: "16"
+    ipAllowList: []

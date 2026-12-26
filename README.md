@@ -123,3 +123,14 @@ Support uses customer-scoped order and timeline queries. The preview reads only 
 ### Multiple deliveries
 
 The rider console loads all assignments from `GET /api/orders/active` for the signed-in rider. Each card shows its order ID, items, drop point, status and next action. Pick up either order first. After pickup, **Move Closer to Drop** uses that card's destination. Position is shared across the rider's active deliveries. Completing an order removes only that card. Use **Refresh Deliveries** to pick up changes from another tab.
+
+## Isolated evaluator deployment
+
+The [customer site](https://backend-tomato-1jkp.onrender.com/) uses private payment settings. Submit a separate evaluator URL for automated testing.
+
+1. In Render choose **New → Blueprint**, connect this repository on `main`, and set **Blueprint Path** to `render.evaluator.yaml`. Review resource availability and pricing before deploying.
+2. This template requests a dedicated web service, PostgreSQL and Redis-compatible Key Value store. The BullMQ worker runs asynchronously in the web process. Keep the evaluation database and queue separate from customer data. The evaluator allows actor creation and uses a publicly known webhook secret.
+3. Copy the web service's public HTTPS origin. Run `node scripts/check-evaluator.js https://YOUR-SERVICE.onrender.com`. A successful probe requires a healthy worker, zero-actor creation, and HTTP 400 on a correctly signed empty webhook. The empty payload checks signature handling without paying an order.
+4. Submit the public origin once all three checks pass. Keep deploy hooks private. Free services can sleep and free databases expire. Check availability before judging.
+
+The alternative `render.eval.yaml` uses a separately hosted worker and requires external database and queue configuration.
